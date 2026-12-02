@@ -7,9 +7,40 @@ before you run out of Showtimes. Between days you hire mascots who bend the rule
 Plain JavaScript with no runtime dependencies, like Plague IT and Access Denied. The
 published game will be a single self-contained `index.html`.
 
-## Status: Milestone 1, the scoring engine
+## Play it
 
-No graphics yet. This milestone is the rules engine and its tests:
+- **Online:** <https://michaelsturrup.com/opening-day/> (once deployed).
+- **Locally:**
+
+  ```sh
+  npm install
+  npm run serve        # then open http://localhost:8000/dev.html
+  ```
+
+  `dev.html` loads the source modules directly, so a refresh shows any edit. Or run
+  `npm run build` and open `index.html` (double-clicking it works too).
+
+| | Mouse / keyboard | Touch |
+|---|---|---|
+| Pick a ride (up to 5) | click, or `1`–`8` | tap |
+| Play a Showtime | Play, or `Enter` | Play |
+| Close (discard and redraw) | Close, or `Backspace` | Close |
+| Skip the scoring animation | click, or `Enter` | tap |
+| Mute | `M` | |
+
+URL options: `?seed=abc` (same seed, same deck), `?speed=4` (faster scoring),
+`?mascots=ticketTaker,fireworksTech` (pick the held mascots, or `?mascots=` for none).
+
+## Status: Milestone 2, one playable day
+
+A single Week 1 Weekday (target 300) with placeholder boxes: draw 8, tap to select, play
+or close, and watch every point of Guests and Thrill pop as it's added. Two starter
+mascots (Ticket Taker, Twin Spinners) are held so mascot pops show up too.
+The screen is a 270 × 480 canvas, integer-scaled on desktop and stretched to fit on
+phones. Code: `src/main.js` (input, loop), `src/ui/` (game flow, layout, drawing),
+`src/audio.js` (synthesized ticks).
+
+### Milestone 1: the scoring engine
 
 - **Combos** (`src/engine/combos.js`): all 12 park combos, including the 3 secret ones,
   Flagship-low Parade Routes, Animatronic (every land) and Concrete (always scores).
@@ -30,7 +61,8 @@ without touching the engine.
 
 ```sh
 npm install
-npm test               # everything
+npm test               # everything (Node tests, then the browser tests in Chromium)
+npm test -- node       # only the Node tests
 npm test -- mascot     # only tests whose file or name contains "mascot"
 npm run lint
 ```
@@ -47,7 +79,7 @@ npm run lint
 ## Roadmap
 
 1. ~~Scoring engine~~
-2. One playable day with placeholder boxes and score pops
+2. ~~One playable day with placeholder boxes and score pops~~
 3. Full run: 8 weeks, Boss Events, Gift Shop, packs, all 24 mascots, balance simulator
 4. The look: pixel art, CRT shader, animated background, juice, synthesized audio
 5. Meta: starting parks, Crowd Levels, Park Map, skyline and share image
