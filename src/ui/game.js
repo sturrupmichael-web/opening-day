@@ -10,10 +10,12 @@
 import * as R from '../engine/run.js';
 import { DEFAULTS } from '../../data/weeks.js';
 import { MASCOT_BY_ID, makeMascot } from '../../data/mascots.js';
-import { tick, kaChing, thud, fanfare } from '../audio.js';
+import { tick, kaChing, thud, fanfare, rideSound } from '../audio.js';
 
 export const STEP_MS = 260;
 export const TOTAL_MS = 900;
+/** Played cards fly from the queue to the stage before scoring starts. */
+export const FLY_MS = 320;
 
 /** Queue indices in the order they are shown: highest rank first, then by land. */
 export function displayOrder(queue) {
@@ -68,7 +70,8 @@ export function toggle(game, queueIndex) {
   const at = game.selected.indexOf(queueIndex);
   if (at >= 0) game.selected.splice(at, 1);
   else if (game.selected.length < DEFAULTS.maxPlay) game.selected.push(queueIndex);
-  else say(game, 'Up to 5 rides');
+  else return say(game, 'Up to 5 rides');
+  game.squash = { index: queueIndex, at: game.clock ?? 0 };
 }
 
 const sortedSelection = (game) => [...game.selected].sort((a, b) => a - b);
@@ -87,7 +90,8 @@ export function play(game) {
   if (problem) return say(game, problem), false;
   const played = order.map((i) => day(game).queue[i]);
   const { run, result } = R.play(game.run, order);
-  game.anim = { played, result, next: run, step: 0, t: 0, phase: 'steps', pops: [], shown: { ...result.steps[0] }, before: day(game).attendance };
+  const fly = game.settings?.reducedMotion ? FLY_MS : 0;
+  game.anim = { played, order, result, next: run, step: 0, t: 0, fly, phase: 'steps', pops: [], shown: { ...result.steps[0] }, before: day(game).attendance };
   game.selected = [];
   game.focus = null;
   return true;
@@ -105,6 +109,9 @@ export function close(game) {
 
 /** Advances the animation by dt milliseconds. Returns true while something moves. */
 export function update(game, dt) {
+  game.clock = (game.clock ?? 0) + dt;
+  // Screen shake decays on its own (render.js caps and applies it).
+  game.shake = Math.max(0, (game.shake ?? 0) - dt / 120);
   if (game.flash) {
     game.flash.age += dt;
     if (game.flash.age > 1500) game.flash = null;
@@ -113,6 +120,10 @@ export function update(game, dt) {
   if (!a) return !!game.flash;
   for (const p of a.pops) p.age += dt;
   a.pops = a.pops.filter((p) => p.age < 700);
+  if (a.fly < FLY_MS) {
+    a.fly += dt * game.speed;
+    return true;
+  }
   a.t += dt * game.speed;
 
   if (a.phase === 'steps') {
@@ -123,13 +134,22 @@ export function update(game, dt) {
       if (!s) {
         a.phase = 'total';
         a.t = 0;
-        if (a.result.onFire) kaChing();
+        if (a.result.onFire) {
+          kaChing();
+          shake(game, 4);
+        }
         break;
       }
       a.shown = { ...s };
       a.pops.push({ step: s, age: 0 });
-      if (s.op === 'xThrill') kaChing();
-      else tick(a.step);
+      if (s.op === 'xThrill') {
+        kaChing();
+        shake(game, 2);
+      } else tick(a.step);
+      // Which counter jumps: render.js shakes it briefly.
+      if (s.op === 'guests') game.bump = { which: 'guests', at: game.clock };
+      if (s.op === 'thrill' || s.op === 'xThrill') game.bump = { which: 'thrill', at: game.clock };
+      if (s.source?.kind === 'card' && s.op === 'guests') rideSound(a.played[s.source.index]?.land);
     }
   } else if (a.phase === 'total' && a.t >= TOTAL_MS) {
     game.run = a.next;
@@ -140,10 +160,16 @@ export function update(game, dt) {
   return true;
 }
 
+/** Adds screen shake, capped at 4 px. */
+function shake(game, amount) {
+  game.shake = Math.min(4, (game.shake ?? 0) + amount);
+}
+
 /** Jumps to the end of the current animation (tap during scoring). */
 export function skip(game) {
   const a = game.anim;
   if (!a) return;
+  a.fly = FLY_MS;
   if (a.phase === 'steps') {
     a.step = a.result.steps.length - 1;
     a.shown = { ...a.result.steps[a.step] };

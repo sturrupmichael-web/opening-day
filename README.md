@@ -29,12 +29,39 @@ published game will be a single self-contained `index.html`.
 | Details (mascot, consumable, shop item) | click it | tap it |
 | Reorder mascots | drag | drag |
 | Close the details panel | `Esc`, or click elsewhere | tap elsewhere |
+| Settings (screen effect, motion, volumes) | the gear, top right | the gear |
 | Mute | `M` | |
 
 URL options: `?seed=abc` (same seed, same run), `?speed=4` (faster scoring),
-`?mascots=ticketTaker,fireworksTech` (start with these mascots, for playtesting).
+`?mascots=ticketTaker,fireworksTech` (start with these mascots, for playtesting),
+`?nogl` (force the plain 2D display, for testing the fallback).
 
-## Status: Milestone 3, the full run
+## Status: Milestone 4, the look
+
+- **Pixel font** (`src/gfx/font.js`): 5 × 7 capitals, mixed case with descenders, a 1 px
+  ink outline on every glyph, and a two-tone bevel when scaled.
+- **Code-drawn pixel art** (`src/gfx/sprites.js`): all 52 ride cards (a coaster, log
+  flume, carousel or haunted house that grows with the rank, with special Flagships), card
+  frames and backs, 24 mascot portraits and the shop icons.
+- **Your own art replaces it** sprite by sprite: see [docs/ART.md](docs/ART.md).
+- **CRT display pass** (`src/gfx/crt.js`): one WebGL2 shader draws the animated
+  background (carousel-light spirals and drifting bulbs that go from dusk to night over
+  the season, pulse with the music, and turn red and fast on the last Showtime), then a
+  worn-TV look: curved glass, colour fringing, bloom, scanlines, grain, flicker and a
+  vignette. Off / Low / Full in Settings (Low by default on phones). Taps go through the
+  same curve, so they land where they look. Without WebGL2 the game draws in plain 2D.
+- **Settings** (`src/settings.js`): screen effect, reduced motion, music and sound volume,
+  remembered in the browser. Reduced motion (also picked up from the system setting)
+  stops the bob, shakes, card flight and the background's drift.
+- **Juice**: queue cards bob and squash when picked, played cards fly up in an arc, the
+  counters jolt on every change and catch fire once a Showtime alone would hit the
+  target, and ×Thrill and On Fire shake the screen (capped at 4 px).
+- **Sound** (`src/audio.js`, all synthesized): a band-organ waltz with tape wobble whose
+  mood follows the day (calm in menus, brighter on Weekends, minor on Boss Events, fast
+  on the last Showtime), and a park sound per land when its ride scores: a coaster
+  whoosh, a splash, a music-box chime, a spooky glide.
+
+## Milestone 3, the full run
 
 A whole season with placeholder graphics (the look is Milestone 4):
 
@@ -111,6 +138,6 @@ npm run lint
 1. ~~Scoring engine~~
 2. ~~One playable day with placeholder boxes and score pops~~
 3. ~~Full run: 8 weeks, Boss Events, Gift Shop, packs, all 24 mascots, balance simulator~~
-4. The look: pixel art, CRT shader, animated background, juice, synthesized audio
+4. ~~The look: pixel art, CRT shader, animated background, juice, synthesized audio~~
 5. Meta: starting parks, Crowd Levels, Park Map, skyline and share image
 6. Ship: daily run, leaderboard, games.json card, PWA offline play

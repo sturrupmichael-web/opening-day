@@ -6,7 +6,12 @@ import { W, H, TILE, mascotX, MASCOT_Y } from './ui/layout.js';
 import * as G from './ui/game.js';
 import { render, queueSlots } from './ui/render.js';
 import * as R from './engine/run.js';
-import { unlockAudio, setMuted, isMuted } from './audio.js';
+import { unlockAudio, setMuted, isMuted, setVolumes, beat, music } from './audio.js';
+import { loadSheet, addSheet, override, SPRITE_NAMES } from './gfx/atlas.js';
+import { sprite } from './gfx/sprites.js';
+import { createDisplay, barrel, unbarrel, CRT_LEVELS } from './gfx/crt.js';
+import { makeCanvas } from './gfx/pixels.js';
+import { loadSettings, saveSettings, change } from './settings.js';
 
 const params = new URLSearchParams(location.search);
 const game = G.createGame({
@@ -15,29 +20,50 @@ const game = G.createGame({
   mascots: (params.get('mascots') ?? '').split(',').filter(Boolean).slice(0, 5),
 });
 
-const canvas = document.getElementById('screen');
-canvas.width = W;
-canvas.height = H;
-const g = canvas.getContext('2d');
+game.settings = loadSettings();
+
+// The game draws onto `buffer` (270 × 480, transparent where the background shows).
+// The on-screen canvas shows it through the WebGL2 display pass (crt.js), which also
+// draws the animated background; without WebGL2 it's copied over a plain background.
+const buffer = makeCanvas(W, H);
+const g = buffer.getContext('2d');
+let canvas = document.getElementById('screen');
+// ?nogl forces the 2D fallback (for tests).
+const display = params.has('nogl') ? null : createDisplay(canvas);
+if (!display) {
+  // A canvas that got a WebGL context can't switch to 2D, so start from a fresh one.
+  const fresh = canvas.cloneNode();
+  canvas.replaceWith(fresh);
+  canvas = fresh;
+}
+const out = display ? null : canvas.getContext('2d');
+const strength = () => (display ? CRT_LEVELS[game.settings.crt] : 0);
 
 function fit() {
   // Whole-pixel scaling keeps pixels even; on phones, where that would waste over a
-  // fifth of the screen, fill it instead (the CRT pass will hide the uneven pixels).
+  // fifth of the screen, fill it instead (the CRT pass hides the uneven pixels).
   const s = Math.min(innerWidth / W, innerHeight / H);
   const scale = s >= 1 && Math.floor(s) >= s * 0.8 ? Math.floor(s) : s;
   canvas.style.width = `${W * scale}px`;
   canvas.style.height = `${H * scale}px`;
+  // The shader draws at device resolution (capped) so scanlines and grain stay fine.
+  const k = display ? Math.min(scale * (devicePixelRatio || 1), 6) : 1;
+  canvas.width = Math.round(W * k);
+  canvas.height = Math.round(H * k);
 }
 addEventListener('resize', fit);
 fit();
 
+// Screen ↔ game coordinates, through the same barrel curve the shader draws.
 function toInternal(clientX, clientY) {
   const r = canvas.getBoundingClientRect();
-  return [((clientX - r.left) * W) / r.width, ((clientY - r.top) * H) / r.height];
+  const [u, v] = barrel([(clientX - r.left) / r.width, (clientY - r.top) / r.height], strength());
+  return [u * W, v * H];
 }
 function toClient(x, y) {
   const r = canvas.getBoundingClientRect();
-  return [r.left + (x * r.width) / W, r.top + (y * r.height) / H];
+  const [u, v] = unbarrel([x / W, y / H], strength());
+  return [r.left + u * r.width, r.top + v * r.height];
 }
 
 let hits = [];
@@ -80,10 +106,30 @@ function activate(id) {
       return G.skipPack(game);
     case 'newRun':
       return G.newRun(game);
+    case 'settings':
+      game.focus = null;
+      game.settingsOpen = true;
+      return;
+    case 'set':
+      if (arg === 'close') game.settingsOpen = false;
+      else {
+        game.settings = change(game.settings, arg, id.split(':')[2]);
+        saveSettings(game.settings);
+        applySettings();
+      }
+      return;
   }
 }
 
+function applySettings() {
+  setVolumes(game.settings.music, game.settings.sfx);
+}
+applySettings();
+
 function tap(x, y) {
+  const hit0 = hitAt(x, y);
+  if (game.settingsOpen) return hit0 ? activate(hit0.id) : (game.settingsOpen = false);
+  if (hit0?.id === 'settings') return activate('settings');
   if (G.busy(game)) return G.skip(game);
   const hit = hitAt(x, y);
   if (!hit) {
@@ -147,17 +193,52 @@ addEventListener('keydown', (e) => {
     else if (ph === 'pack') G.skipPack(game);
     else if (ph === 'won' || ph === 'lost') G.newRun(game);
   } else if (e.key === 'Backspace' || e.key === 'Delete') G.close(game);
-  else if (e.key === 'Escape') game.focus = null;
+  else if (e.key === 'Escape') {
+    if (game.settingsOpen) game.settingsOpen = false;
+    else game.focus = null;
+  }
   else if (e.key === 'm' || e.key === 'M') setMuted(!isMuted());
   else return;
   e.preventDefault();
 });
 
+/** Which music fits what's on screen. */
+function moodFor(run) {
+  const d = run.day;
+  if (run.phase === 'won') return 'won';
+  if (run.phase === 'lost') return 'lost';
+  if (run.phase !== 'day' || !d) return 'calm';
+  if (d.status === 'playing' && d.showtimesLeft === 1) return 'urgent';
+  return ['weekday', 'weekend', 'boss'][run.dayIndex];
+}
+
 let last = performance.now();
+let urgent = 0;
+let stillTime = 0; // reduced motion: the background holds still
 function frame(now) {
-  G.update(game, Math.min(100, now - last));
+  const dt = Math.min(100, now - last);
+  G.update(game, dt);
   last = now;
-  hits = render(g, game, now);
+  music(moodFor(game.run));
+  g.clearRect(0, 0, W, H);
+  hits = render(g, game, now, { background: !display });
+  if (display) {
+    const run = game.run;
+    const d = run.day;
+    const lastShow = run.phase === 'day' && d?.status === 'playing' && d.showtimesLeft === 1 ? 1 : 0;
+    urgent += (lastShow - urgent) * Math.min(1, dt / 400);
+    if (!game.settings.reducedMotion) stillTime = now / 1000;
+    display.draw(buffer, {
+      time: stillTime,
+      strength: strength(),
+      night: Math.min(1, (run.week - 1 + run.dayIndex / 3) / Math.max(1, R.WEEK_COUNT - 1)),
+      urgent,
+      pulse: beat(now),
+    });
+  } else {
+    out.imageSmoothingEnabled = false;
+    out.drawImage(buffer, 0, 0);
+  }
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
@@ -173,6 +254,12 @@ window.openingDay = {
     return toClient(h.rect.x + Math.min(8, h.rect.w / 2), h.rect.y + h.rect.h / 2);
   },
   ids: () => hits.map((h) => h.id),
+  /** 'webgl' when the shader pass is on, '2d' on the fallback. */
+  display: () => (display ? 'webgl' : '2d'),
+  buffer,
+  art: { addSheet, override, sprite, names: SPRITE_NAMES },
   mascotClient: (i) => toClient(mascotX(i, Math.max(R.mascotSlots(game.run), game.run.mascots.length)) + TILE / 2, MASCOT_Y + TILE / 2),
 };
 document.getElementById('boot')?.remove();
+// Hand-drawn sprites, if sprites/sheet.json is published next to the page.
+loadSheet();

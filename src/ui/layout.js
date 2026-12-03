@@ -9,6 +9,10 @@ export const CARD_H = 64;
 export const TILE = 36;
 
 export const HEADER_Y = 6;
+// The settings gear, top right (a bigger tap target than the icon).
+export const GEAR = { x: 250, y: 2, w: 18, h: 16 };
+export const SETTINGS = { x: 16, y: 90, w: 238, h: 230 };
+export const SETTINGS_DONE = { x: 16, y: 334, w: 238, h: 40 };
 export const BAR = { x: 12, y: 19, w: 246, h: 12 };
 export const MASCOT_Y = 36;
 export const CONSUMABLES = { y: 77, h: 16, w: 118, xs: [12, 140] };
@@ -21,8 +25,8 @@ export const QUEUE_Y = 300;
 export const QUEUE_LIFT = 14;
 export const INFO_Y = 378;
 export const BUTTONS = {
-  close: { x: 16, y: 404, w: 112, h: 40 },
-  play: { x: 142, y: 404, w: 112, h: 40 },
+  close: { x: 12, y: 404, w: 120, h: 40 },
+  play: { x: 138, y: 404, w: 120, h: 40 },
 };
 // One wide button at the bottom (Collect, Next day, New run).
 export const WIDE_BUTTON = { x: 16, y: 404, w: 238, h: 40 };
@@ -45,8 +49,8 @@ export const SHELF_Y = 120;
 export const SHELF_ITEM = { w: 58, h: 70 };
 export const SHOP_LOWER_Y = 290;
 export const SHOP_BUTTONS = {
-  reroll: { x: 16, y: 404, w: 112, h: 40 },
-  leave: { x: 142, y: 404, w: 112, h: 40 },
+  reroll: { x: 12, y: 404, w: 120, h: 40 },
+  leave: { x: 138, y: 404, w: 120, h: 40 },
 };
 
 // Pack choices.
