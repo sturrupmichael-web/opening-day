@@ -56,7 +56,8 @@ export function targets(serverUrl) {
 /**
  * The object a browser test receives.
  *   t.open({ phone: true, query: '?seed=x&speed=20' })  opens the game, resolves once it runs
- *   t.tapCard(page, queueIndex), t.tapButton(page, 'play' | 'close' | 'overlay')
+ *   t.tap(page, id)   taps a target by id: 'card:3', 'play', 'startDay', 'shelf:0', 'panel:buy'...
+ *                     (ids come from render.js; window.openingDay.ids() lists what's on screen)
  */
 export function browserContext(target) {
   const opened = [];
@@ -80,11 +81,11 @@ export function browserContext(target) {
       if (page.touch) await page.touchscreen.tap(x, y);
       else await page.mouse.click(x, y);
     },
-    async tapCard(page, i) {
-      await t.tapAt(page, await page.evaluate((i) => window.openingDay.cardClient(i), i));
-    },
-    async tapButton(page, name) {
-      await t.tapAt(page, await page.evaluate((n) => window.openingDay.buttonClient(n), name));
+    async tap(page, id) {
+      await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+      const at = await page.evaluate((id) => window.openingDay.client(id), id);
+      if (!at) throw new AssertionError(`nothing to tap called ${id}; on screen: ${await page.evaluate(() => window.openingDay.ids().join(' '))}`);
+      await t.tapAt(page, at);
     },
   };
   t.finish = async () => {

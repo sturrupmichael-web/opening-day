@@ -22,6 +22,8 @@
 //   target?: number,                      today's attendance target
 //   debuffedLands?: [landId],             boss events (Thunderstorm, ...)
 //   held?: [card],                        cards left in the queue
+//   disabledMascots?: [index],            boss events (Grand Gala)
+//   stats?: { combos: { [comboId]: n } }, run totals some mascots read
 // }
 
 import { COMBO_BY_ID, comboBase } from '../../data/combos.js';
@@ -70,7 +72,8 @@ export function score(played, state = {}) {
 
   steps.push({ source: { kind: 'combo', id: found.id }, op: 'base', amount: null, guests, thrill });
 
-  const resolved = mascots.map((_, i) => resolveMascot(mascots, i));
+  const disabled = new Set(state.disabledMascots ?? []);
+  const resolved = mascots.map((_, i) => (disabled.has(i) ? null : resolveMascot(mascots, i)));
   const ctx = {
     combo: found.id,
     contains: found.contains,
@@ -112,7 +115,7 @@ export function score(played, state = {}) {
   const effects = mascots.map((m, i) => {
     const r = resolved[i];
     const own = r?.def.onHandScored?.(ctx, r.self) ?? {};
-    const ed = m.edition ? EDITIONS[m.edition] : {};
+    const ed = m.edition && !disabled.has(i) ? EDITIONS[m.edition] : {};
     return {
       guests: (own.guests ?? 0) + (ed.guests ?? 0),
       thrill: (own.thrill ?? 0) + (ed.thrill ?? 0),

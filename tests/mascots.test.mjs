@@ -13,9 +13,10 @@ export const tests = [
   ['every mascot has a name, rarity, rules text and a hook', () => {
     for (const m of MASCOTS) {
       assert(m.name && m.rarity && m.text, m.id);
-      assert(m.onCardScored || m.onHandScored || m.retriggers || m.onDayEnd || m.copiesRight, `${m.id} does nothing`);
+      const passive = m.copiesRight || m.extraShowtimes || m.weatherProof || m.noBreakdowns || m.lostAndFound || m.onWeekEnd;
+      assert(m.onCardScored || m.onHandScored || m.retriggers || m.onDayEnd || passive, `${m.id} does nothing`);
     }
-    assert(MASCOTS.length >= 10, 'Milestone 1 calls for at least 10 mascots');
+    assertEq(MASCOTS.length, 24, 'all 24 launch mascots');
   }],
   ['Ticket Taker: +4 Thrill', () => assertEq(withM(pair7(), ['ticketTaker']).total, 24 * 6)],
   ['Churro Cart: +60 Guests', () => assertEq(withM(pair7(), ['churroCart']).total, 84 * 2)],
@@ -80,3 +81,73 @@ export const tests = [
     assert(r.total > 1e6, `only ${r.total}`);
   }],
 ];
+
+// ---------- the Milestone 3 mascots ----------
+
+import { createDay as makeDay, closeCards as closeDay, playShowtime as playDay } from '../src/engine/day.js';
+import { classicDeck as deck52 } from '../data/rides.js';
+import { BOSS_BY_ID } from '../data/bosses.js';
+
+export const more = [
+  ['Parking Lot: +1 Ticket per 10 held, max 5', () => {
+    const day = makeDay({ seed: 1, mascots: [makeMascot('parkingLot')] });
+    assertEq(endDay(day, 37).tickets, 3);
+    assertEq(endDay(day, 99).tickets, 5);
+  }],
+  ['Rain Poncho blocks weather debuffs, not others', () => {
+    const storm = makeDay({ seed: 1, boss: BOSS_BY_ID.thunderstorm, mascots: [makeMascot('rainPoncho')] });
+    assertEq(storm.debuffedLands, []);
+    const outage = makeDay({ seed: 1, boss: BOSS_BY_ID.powerOutage, mascots: [makeMascot('rainPoncho')] });
+    assertEq(outage.debuffedLands, ['midnight']);
+  }],
+  ['Season Pass Holder grows on a day won without Closures', () => {
+    let day = makeDay({ seed: 1, target: 1, mascots: [makeMascot('seasonPassHolder')] });
+    day = playDay(day, [0]).day;
+    day = endDay(day).day;
+    assertEq(day.mascots[0].state.thrill, 1);
+    assertEq(score(pair7(), { mascots: day.mascots }).total, 24 * 3);
+    let d2 = makeDay({ seed: 1, target: 1, mascots: [makeMascot('seasonPassHolder')] });
+    d2 = playDay(closeDay(d2, [0]), [0]).day;
+    assertEq(endDay(d2).day.mascots[0].state.thrill, 0);
+  }],
+  ['Lift Hill: +2 Thrill per Parade Route card', () => assertEq(withM(hand('5T 6S 7B 8M 9T'), ['liftHill']).total, 65 * 14)],
+  ['Lost & Found turns some closed cards into Gold Trim', () => {
+    let gold = 0;
+    for (let s = 0; s < 200; s++) {
+      const d = closeDay(makeDay({ seed: s, mascots: [makeMascot('lostAndFound')] }), [0]);
+      if (d.discard[0].enhancement === 'goldTrim') gold++;
+    }
+    assert(gold > 25 && gold < 80, `${gold} of 200`);
+  }],
+  ['Haunted Host: Midnight Row headliners ×1.5', () => assertEq(withM([c('IM'), c('IS')], ['hauntedHost']).total, 30 * 3)],
+  ['Night Parade grows with every Parade Route this run', () => {
+    const straight = hand('5T 6S 7B 8M 9T');
+    assertEq(withM(straight, ['nightParade']).total, Math.floor(65 * 4 * 1.25));
+    assertEq(withM(straight, ['nightParade'], { stats: { combos: { paradeRoute: 3 } } }).total, 65 * 4 * 2);
+    assertEq(withM(pair7(), ['nightParade']).total, 48);
+  }],
+  ['Mechanic: Fast Lane never breaks', () => {
+    for (let s = 0; s < 60; s++) {
+      const cards = [c('7T', { enhancement: 'fastLane' }), ...deck52().slice(1)];
+      const day = makeDay({ seed: s, deck: cards, queueSize: 52, target: 1e9, mascots: [makeMascot('mechanic')] });
+      const i = day.queue.findIndex((x) => x.enhancement === 'fastLane');
+      assertEq(playDay(day, [i]).result.broken, []);
+    }
+  }],
+  ['The Founder: ×2 per land played', () => {
+    assertEq(withM(pair7(), ['theFounder']).total, 24 * 2 * 4, 'two lands (kicker counts, it was played)');
+    assertEq(withM([c('7T'), c('7T')], ['theFounder']).total, 24 * 2 * 2);
+  }],
+  ['Grand Marshal re-triggers every scored card', () => assertEq(withM(pair7(), ['grandMarshal']).total, 38 * 2)],
+  ['Gift Shop: sell value +2 each week', async () => {
+    const R = await import('../src/engine/run.js');
+    const m = makeMascot('giftShop', { price: 6 });
+    MASCOTS.find((x) => x.id === 'giftShop').onWeekEnd(m);
+    assertEq(R.sellValue(m), 5);
+  }],
+  ['Park Planner copies passives (Fast Pass) too', async () => {
+    const { sumPassive } = await import('../data/mascots.js');
+    assertEq(sumPassive([makeMascot('parkPlanner'), makeMascot('fastPass')], 'extraShowtimes'), 2);
+  }],
+];
+tests.push(...more);
