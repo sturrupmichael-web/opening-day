@@ -25,6 +25,39 @@ export const tests = [
     await t.tap(page, 'set:close');
     assert((await page.evaluate(() => window.openingDay.ids())).includes('startDay'));
   }],
+  ['text stays crisp on a phone at Low: no colour fringes', async (t) => {
+    const page = await t.open({ phone: true, query: '?seed=test&speed=20' });
+    assertEq((await settings(page)).crt, 'low');
+    await page.evaluate(() => new Promise((r) => setTimeout(r, 200)));
+    // The "WEEK 1/8" header: light text on dark. Fringing shows as pixels where red and
+    // blue pull far apart (red on one side of each stroke, blue on the other).
+    const box = await page.evaluate(() => {
+      const r = document.querySelector('canvas').getBoundingClientRect();
+      return { x: r.left + r.width * 0.04, y: r.top + r.height * 0.008, width: r.width * 0.3, height: r.height * 0.025 };
+    });
+    const png = await page.screenshot({ clip: box });
+    const fringe = await page.evaluate(async (b64) => {
+      const img = new Image();
+      img.src = 'data:image/png;base64,' + b64;
+      await img.decode();
+      const c = document.createElement('canvas');
+      c.width = img.width;
+      c.height = img.height;
+      const g = c.getContext('2d');
+      g.drawImage(img, 0, 0);
+      const d = g.getImageData(0, 0, c.width, c.height).data;
+      let bright = 0;
+      let split = 0;
+      for (let i = 0; i < d.length; i += 4) {
+        if (Math.max(d[i], d[i + 2]) < 120) continue;
+        bright++;
+        if (Math.abs(d[i] - d[i + 2]) > 90) split++;
+      }
+      return { bright, split };
+    }, png.toString('base64'));
+    assert(fringe.bright > 50, `found no text to check (${fringe.bright} bright pixels)`);
+    assert(fringe.split / fringe.bright < 0.05, `${fringe.split} of ${fringe.bright} text pixels are colour-fringed`);
+  }],
   ['settings are remembered on the next visit', async (t) => {
     if (t.target === 'file') return; // file:// pages don't share storage between loads reliably
     const page = await t.open();
