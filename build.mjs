@@ -9,7 +9,7 @@
 // the published page is only index.html: anything else would be missing in production.
 
 import { build as esbuild } from 'esbuild';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 
@@ -42,6 +42,17 @@ export async function build({ quiet = false, source = null, write = true } = {})
     .filter((url) => !/^(#|data:|blob:|https?:|mailto:)/i.test(url));
   if (leftovers.length) {
     throw new Error(`build: dev.html references files that weren't inlined: ${leftovers.join(', ')}`);
+  }
+
+  // Hand-drawn sprites (sprites/sheet.json + .png from Aseprite), baked in so the page
+  // stays one file. See src/gfx/atlas.js and docs/ART.md.
+  if (existsSync(ROOT + 'sprites/sheet.json') && existsSync(ROOT + 'sprites/sheet.png')) {
+    const sheet = {
+      json: JSON.parse(readFileSync(ROOT + 'sprites/sheet.json', 'utf8')),
+      png: 'data:image/png;base64,' + readFileSync(ROOT + 'sprites/sheet.png').toString('base64'),
+    };
+    const tag = `<script type="application/json" id="sprite-sheet">${JSON.stringify(sheet).replaceAll('</', '<\\/')}</script>`;
+    html = html.replace('</body>', () => `  ${tag}\n</body>`);
   }
 
   html = withCsp(html);

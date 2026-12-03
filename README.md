@@ -34,7 +34,16 @@ published game will be a single self-contained `index.html`.
 URL options: `?seed=abc` (same seed, same run), `?speed=4` (faster scoring),
 `?mascots=ticketTaker,fireworksTech` (start with these mascots, for playtesting).
 
-## Status: Milestone 3, the full run
+## Status: Milestone 4, the look (in progress)
+
+- **Pixel font** (`src/gfx/font.js`): 5 × 7 capitals, mixed case with descenders, a 1 px
+  ink outline on every glyph, and a two-tone bevel when scaled.
+- **Code-drawn pixel art** (`src/gfx/sprites.js`): all 52 ride cards (a coaster, log
+  flume, carousel or haunted house that grows with the rank, with special Flagships), card
+  frames and backs, 24 mascot portraits and the shop icons.
+- **Your own art replaces it** sprite by sprite: see [docs/ART.md](docs/ART.md).
+
+## Milestone 3, the full run
 
 A whole season with placeholder graphics (the look is Milestone 4):
 

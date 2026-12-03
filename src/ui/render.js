@@ -13,6 +13,8 @@ import { CONSUMABLE_BY_ID } from '../../data/consumables.js';
 import { PACK_BY_ID, VOUCHER_BY_ID, TAG_BY_ID, ECONOMY } from '../../data/shop.js';
 import * as R from '../engine/run.js';
 import * as L from './layout.js';
+import { drawText, textWidth } from '../gfx/font.js';
+import { sprite, cardFace } from '../gfx/sprites.js';
 import { displayOrder, canPlay, canClose, shownAttendance, focusActions } from './game.js';
 
 export const PALETTE = {
@@ -29,23 +31,18 @@ export const PALETTE = {
 };
 const LAND_COLOUR = Object.fromEntries(LANDS.map((l) => [l.id, l.colour]));
 const LAND_NAME = Object.fromEntries(LANDS.map((l) => [l.id, l.name]));
-const LAND_LETTER = { thrill: 'T', splash: 'S', story: 'B', midnight: 'M' };
 const KIND_COLOUR = { blueprint: '#2B7F8E', plan: '#4C8DF6', fireworks: '#D9417A', mascot: PALETTE.card, pack: '#C2384F', voucher: '#B8862B' };
 const RARITY_COLOUR = { common: '#8FA3BF', uncommon: '#4CB86B', rare: '#E2473F', legendary: '#B46BE8' };
 
-const FONT = (px) => `bold ${px}px ui-monospace, Menlo, Consolas, monospace`;
-
-function text(g, str, x, y, { size = 8, colour = PALETTE.light, align = 'left', outline = true } = {}) {
-  g.font = FONT(size);
-  g.textAlign = align;
-  g.textBaseline = 'top';
-  if (outline) {
-    g.lineWidth = 2;
-    g.strokeStyle = PALETTE.ink;
-    g.strokeText(str, x, y);
-  }
-  g.fillStyle = colour;
-  g.fillText(str, x, y);
+/**
+ * Pixel text (src/gfx/font.js). `size` is the old canvas font size, mapped to a whole
+ * scale: up to 9 → 1×, up to 14 → 2×, larger → 3×. `maxWidth` steps the scale down
+ * until the text fits.
+ */
+function text(g, str, x, y, { size = 8, colour = PALETTE.light, align = 'left', outline = true, maxWidth = null } = {}) {
+  let scale = size <= 9 ? 1 : size <= 14 ? 2 : 3;
+  if (maxWidth) while (scale > 1 && textWidth(String(str), scale) > maxWidth) scale--;
+  drawText(g, str, x, y, { scale, colour, align, outline });
 }
 
 /** Splits text into lines of at most `max` characters, on word boundaries. */
@@ -138,39 +135,7 @@ function describeFocus(game) {
 
 export function drawCard(g, card, x, y, { selected = false, dim = false } = {}) {
   g.globalAlpha = dim ? 0.45 : 1;
-  if (card.faceDown) {
-    box(g, x, y, L.CARD_W, L.CARD_H, '#3A2463');
-    g.strokeStyle = PALETTE.gold;
-    g.strokeRect(x + 3.5, y + 3.5, L.CARD_W - 7, L.CARD_H - 7);
-    text(g, '?', x + L.CARD_W / 2, y + 26, { size: 12, align: 'center', colour: PALETTE.gold });
-  } else {
-    const r = RANK_BY_NUMBER[card.rank];
-    const concrete = card.enhancement === 'concrete';
-    const colour = concrete ? '#8A8696' : LAND_COLOUR[card.land];
-    box(g, x, y, L.CARD_W, L.CARD_H, PALETTE.card);
-    g.fillStyle = colour;
-    g.fillRect(x + 2, y + 2, L.CARD_W - 4, 3);
-    if (r.headliner && !concrete) {
-      g.strokeStyle = PALETTE.gold;
-      g.strokeRect(x + 2.5, y + 2.5, L.CARD_W - 5, L.CARD_H - 5);
-    }
-    g.fillStyle = colour;
-    g.fillRect(x + 5, y + 16, 36, 30);
-    if (!concrete) {
-      text(g, r.short ?? r.label, x + 4, y + 6, { size: 9, colour: PALETTE.ink, outline: false });
-      text(g, LAND_LETTER[card.land], x + L.CARD_W - 4, y + 6, { size: 8, colour, align: 'right', outline: false });
-      if (r.headliner) text(g, r.label.slice(0, 6), x + 23, y + 26, { size: 7, align: 'center' });
-    } else text(g, 'CONC', x + 23, y + 26, { size: 7, align: 'center' });
-    const tags = [card.enhancement && ENHANCEMENTS[card.enhancement].name, card.edition && EDITIONS[card.edition].name].filter(Boolean);
-    if (tags.length) text(g, tags.join(' ').slice(0, 8), x + 23, y + 38, { size: 6, align: 'center' });
-    g.fillStyle = PALETTE.guests;
-    g.fillRect(x + 8, y + 49, 30, 11);
-    text(g, concrete ? '+50' : `+${r.guests}`, x + 23, y + 50, { size: 8, align: 'center' });
-    if (card.stamp) {
-      g.fillStyle = { red: '#E2473F', gold: PALETTE.gold, blue: '#4C8DF6', purple: '#8E4BD1' }[card.stamp];
-      g.fillRect(x + L.CARD_W - 9, y + L.CARD_H - 9, 6, 6);
-    }
-  }
+  g.drawImage(card.faceDown ? sprite('card:back') : cardFace(card), Math.round(x), Math.round(y));
   if (card.stuck) {
     g.strokeStyle = '#E2473F';
     g.lineWidth = 2;
@@ -193,18 +158,22 @@ function drawMascotTile(g, m, x, y, { selected = false } = {}) {
   box(g, x, y, L.TILE, L.TILE, PALETTE.card, selected ? PALETTE.light : PALETTE.ink);
   g.fillStyle = RARITY_COLOUR[def.rarity];
   g.fillRect(x + 2, y + 2, L.TILE - 4, 2);
-  def.name
-    .split(' ')
-    .slice(0, 2)
-    .forEach((w, k) => text(g, w.slice(0, 7), x + L.TILE / 2, y + 8 + k * 10, { size: 7, colour: PALETTE.ink, align: 'center', outline: false }));
-  if (m.edition) text(g, EDITIONS[m.edition].name.slice(0, 6), x + L.TILE / 2, y + 28, { size: 5, colour: '#8E4BD1', align: 'center', outline: false });
+  g.drawImage(sprite(`mascot:${m.id}`), x + 6, y + 7);
+  if (m.edition) {
+    g.fillStyle = { holo: '#7CF5C2', nightLights: PALETTE.gold, prism: PALETTE.thrill, seasonPass: '#4CB86B' }[m.edition];
+    g.fillRect(x + 2, y + L.TILE - 4, L.TILE - 4, 2);
+  }
 }
 
-function drawItemTile(g, x, y, w, h, kind, title, price) {
-  box(g, x, y, w, h, KIND_COLOUR[kind]);
+const ICON = { blueprint: 'icon:blueprint', plan: 'icon:plan', fireworks: 'icon:fireworks', pack: 'icon:pack', voucher: 'icon:voucher' };
+
+function drawItemTile(g, x, y, w, h, kind, title, price, mascotId = null) {
+  box(g, x, y, w, h, kind === 'mascot' ? PALETTE.card : KIND_COLOUR[kind]);
+  if (mascotId) g.drawImage(sprite(`mascot:${mascotId}`), x + Math.round((w - 24) / 2), y + 5);
+  else g.drawImage(sprite(ICON[kind]), x + Math.round((w - 16) / 2), y + 7);
   wrap(title, 9)
-    .slice(0, 4)
-    .forEach((line, k) => text(g, line, x + w / 2, y + 8 + k * 10, { size: 7, align: 'center', colour: kind === 'mascot' ? PALETTE.ink : PALETTE.light, outline: kind !== 'mascot' }));
+    .slice(0, 3)
+    .forEach((line, k) => text(g, line, x + w / 2, y + 31 + k * 10, { size: 7, align: 'center', colour: kind === 'mascot' ? PALETTE.ink : PALETTE.light, outline: kind !== 'mascot' }));
   if (price != null) {
     box(g, x + w / 2 - 14, y + h - 4, 28, 12, PALETTE.gold);
     text(g, `${price}T`, x + w / 2, y + h - 2, { size: 8, align: 'center', colour: PALETTE.ink, outline: false });
@@ -213,7 +182,8 @@ function drawItemTile(g, x, y, w, h, kind, title, price) {
 
 function drawButton(g, r, label, enabled, colour) {
   box(g, r.x, r.y, r.w, r.h, enabled ? colour : '#2E2552');
-  text(g, label, r.x + r.w / 2, r.y + Math.round(r.h / 2) - 5, { size: 10, align: 'center', colour: enabled ? PALETTE.light : PALETTE.dim });
+  const scale = textWidth(label, 2) <= r.w - 6 && r.h >= 26 ? 2 : 1;
+  text(g, label, r.x + r.w / 2, r.y + Math.round(r.h / 2) - (scale === 2 ? 7 : 4), { size: scale === 2 ? 10 : 8, align: 'center', colour: enabled ? PALETTE.light : PALETTE.dim });
 }
 
 // ---------- shared chrome ----------
@@ -284,7 +254,8 @@ function drawConsumables(g, game, hits) {
     const c = CONSUMABLE_BY_ID[id];
     const sel = game.focus?.type === 'consumable' && game.focus.index === i;
     box(g, r.x, r.y, r.w, r.h, KIND_COLOUR[c.kind], sel ? PALETTE.light : PALETTE.ink);
-    text(g, c.name.slice(0, 20), r.x + r.w / 2, r.y + 4, { size: 7, align: 'center' });
+    g.drawImage(sprite(ICON[c.kind]), r.x + 1, r.y);
+    text(g, c.name.slice(0, 16), r.x + 19, r.y + 4, { size: 7 });
     hits.push({ id: `consumable:${i}`, rect: r });
   }
 }
@@ -297,9 +268,11 @@ function drawPanel(g, game, hits) {
   const p = { ...L.PANEL, y: L.PANEL.y + dy };
   box(g, p.x, p.y, p.w, p.h, '#1D1540', PALETTE.gold);
   hits.push({ id: 'panel', rect: p });
-  text(g, d.title, p.x + 8, p.y + 6, { size: 10, colour: PALETTE.gold });
-  if (d.subtitle) text(g, d.subtitle, p.x + p.w - 8, p.y + 8, { size: 7, align: 'right', colour: d.subColour ?? PALETTE.dim });
-  let y = p.y + 22;
+  if (d.subtitle) text(g, d.subtitle, p.x + p.w - 8, p.y + 6, { size: 7, align: 'right', colour: d.subColour ?? PALETTE.dim });
+  const room = p.w - 16 - (d.subtitle ? textWidth(d.subtitle) + 6 : 0);
+  const big = textWidth(d.title, 2) <= room;
+  text(g, d.title, p.x + 8, p.y + 6, { size: big ? 10 : 8, colour: PALETTE.gold });
+  let y = p.y + (big ? 30 : 20);
   for (const line of d.lines) {
     for (const l of wrap(line, 38)) {
       if (y > p.y + p.h - 46) break;
@@ -347,8 +320,8 @@ function drawCounters(g, game) {
   const { y, h, w, guestsX, thrillX } = L.COUNTER;
   box(g, guestsX, y, w, h, PALETTE.guests);
   box(g, thrillX, y, w, h, PALETTE.thrill);
-  text(g, shown ? fmt(shown.guests) : '0', guestsX + w / 2, y + 7, { size: 16, align: 'center' });
-  text(g, shown ? fmt(shown.thrill) : '0', thrillX + w / 2, y + 7, { size: 16, align: 'center' });
+  text(g, shown ? fmt(shown.guests) : '0', guestsX + w / 2, y + 7, { size: 16, align: 'center', maxWidth: w - 4 });
+  text(g, shown ? fmt(shown.thrill) : '0', thrillX + w / 2, y + 7, { size: 16, align: 'center', maxWidth: w - 4 });
   text(g, '×', L.W / 2, y + 7, { size: 16, align: 'center' });
 }
 
@@ -358,7 +331,7 @@ function drawBossBanner(g, game) {
   let rule = d.boss.text;
   if (d.boss.weatherBlocked) rule = 'Rain Poncho keeps the weather off';
   else if (d.stormLand) rule = `${LAND_NAME[d.stormLand]} isn't scoring this Showtime`;
-  text(g, `${d.boss.name.toUpperCase()}: ${rule}`.slice(0, 46), L.W / 2, L.BOSS_Y, { size: 7, align: 'center', colour: PALETTE.thrill });
+  text(g, `${d.boss.name.toUpperCase()}: ${rule}`.slice(0, 43), L.W / 2, L.BOSS_Y, { size: 7, align: 'center', colour: PALETTE.thrill });
 }
 
 function popText(step) {
@@ -402,7 +375,7 @@ function drawPlayArea(g, game, time) {
   if (a.phase === 'total') {
     const fire = a.result.onFire;
     const shake = fire ? Math.round(Math.sin(time / 20) * 2) : 0;
-    text(g, `+${fmt(a.result.total)}`, L.W / 2 + shake, L.TOTAL_Y, { size: 20, align: 'center', colour: fire ? '#FF8A3D' : PALETTE.light });
+    text(g, `+${fmt(a.result.total)}`, L.W / 2 + shake, L.TOTAL_Y, { size: 20, maxWidth: L.W - 8, align: 'center', colour: fire ? '#FF8A3D' : PALETTE.light });
     if (fire) text(g, 'ON FIRE!', L.W / 2, L.TOTAL_Y + 24, { size: 8, align: 'center', colour: PALETTE.gold });
   }
 }
@@ -502,7 +475,7 @@ function drawShop(g, game, hits) {
       return;
     }
     const title = item.mascot ? MASCOT_BY_ID[item.mascot.id].name : CONSUMABLE_BY_ID[item.id].name;
-    drawItemTile(g, x, L.SHELF_Y, L.SHELF_ITEM.w, L.SHELF_ITEM.h, item.kind, title, item.price);
+    drawItemTile(g, x, L.SHELF_Y, L.SHELF_ITEM.w, L.SHELF_ITEM.h, item.kind, title, item.price, item.mascot?.id);
     if (item.mascot) {
       g.fillStyle = RARITY_COLOUR[MASCOT_BY_ID[item.mascot.id].rarity];
       g.fillRect(x + 2, L.SHELF_Y + 2, L.SHELF_ITEM.w - 4, 2);
@@ -556,7 +529,7 @@ function drawPack(g, game, hits) {
     } else {
       const x = L.rowX(i, ch.length, L.SHELF_ITEM.w, 10);
       const kind = c.mascot ? 'mascot' : CONSUMABLE_BY_ID[c.id].kind;
-      drawItemTile(g, x, L.CHOICE_Y, L.SHELF_ITEM.w, L.SHELF_ITEM.h, kind, c.mascot ? MASCOT_BY_ID[c.mascot.id].name : CONSUMABLE_BY_ID[c.id].name, null);
+      drawItemTile(g, x, L.CHOICE_Y, L.SHELF_ITEM.w, L.SHELF_ITEM.h, kind, c.mascot ? MASCOT_BY_ID[c.mascot.id].name : CONSUMABLE_BY_ID[c.id].name, null, c.mascot?.id);
       if (sel) {
         g.strokeStyle = PALETTE.light;
         g.strokeRect(x - 0.5, L.CHOICE_Y - 0.5, L.SHELF_ITEM.w + 1, L.SHELF_ITEM.h + 1);
@@ -575,7 +548,7 @@ function drawEnd(g, game, hits) {
   const won = run.phase === 'won';
   g.fillStyle = 'rgba(18, 14, 31, 0.6)';
   g.fillRect(0, 0, L.W, L.H);
-  text(g, won ? 'SEASON COMPLETE!' : 'GATES CLOSED', L.W / 2, 150, { size: 18, align: 'center', colour: won ? PALETTE.gold : PALETTE.thrill });
+  text(g, won ? 'SEASON COMPLETE!' : 'GATES CLOSED', L.W / 2, 150, { size: 18, maxWidth: L.W - 8, align: 'center', colour: won ? PALETTE.gold : PALETTE.thrill });
   const d = run.day;
   const lines = [
     won ? 'You ran the park for a whole season.' : `Week ${run.week}, ${DAY_KINDS[run.dayIndex].name}: ${fmt(d?.attendance ?? 0)} / ${fmt(d?.target ?? 0)}`,

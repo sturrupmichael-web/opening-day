@@ -21,8 +21,8 @@ export const QUEUE_Y = 300;
 export const QUEUE_LIFT = 14;
 export const INFO_Y = 378;
 export const BUTTONS = {
-  close: { x: 16, y: 404, w: 112, h: 40 },
-  play: { x: 142, y: 404, w: 112, h: 40 },
+  close: { x: 12, y: 404, w: 120, h: 40 },
+  play: { x: 138, y: 404, w: 120, h: 40 },
 };
 // One wide button at the bottom (Collect, Next day, New run).
 export const WIDE_BUTTON = { x: 16, y: 404, w: 238, h: 40 };
@@ -45,8 +45,8 @@ export const SHELF_Y = 120;
 export const SHELF_ITEM = { w: 58, h: 70 };
 export const SHOP_LOWER_Y = 290;
 export const SHOP_BUTTONS = {
-  reroll: { x: 16, y: 404, w: 112, h: 40 },
-  leave: { x: 142, y: 404, w: 112, h: 40 },
+  reroll: { x: 12, y: 404, w: 120, h: 40 },
+  leave: { x: 138, y: 404, w: 120, h: 40 },
 };
 
 // Pack choices.

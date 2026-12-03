@@ -7,6 +7,8 @@ import * as G from './ui/game.js';
 import { render, queueSlots } from './ui/render.js';
 import * as R from './engine/run.js';
 import { unlockAudio, setMuted, isMuted } from './audio.js';
+import { loadSheet, addSheet, override, SPRITE_NAMES } from './gfx/atlas.js';
+import { sprite } from './gfx/sprites.js';
 
 const params = new URLSearchParams(location.search);
 const game = G.createGame({
@@ -173,6 +175,9 @@ window.openingDay = {
     return toClient(h.rect.x + Math.min(8, h.rect.w / 2), h.rect.y + h.rect.h / 2);
   },
   ids: () => hits.map((h) => h.id),
+  art: { addSheet, override, sprite, names: SPRITE_NAMES },
   mascotClient: (i) => toClient(mascotX(i, Math.max(R.mascotSlots(game.run), game.run.mascots.length)) + TILE / 2, MASCOT_Y + TILE / 2),
 };
 document.getElementById('boot')?.remove();
+// Hand-drawn sprites, if sprites/sheet.json is published next to the page.
+loadSheet();
