@@ -15,7 +15,7 @@ import * as R from '../engine/run.js';
 import * as L from './layout.js';
 import { drawText, textWidth } from '../gfx/font.js';
 import { sprite, cardFace } from '../gfx/sprites.js';
-import { displayOrder, canPlay, canClose, shownAttendance, focusActions } from './game.js';
+import { displayOrder, canPlay, canClose, shownAttendance, focusActions, FLY_MS } from './game.js';
 
 export const PALETTE = {
   skyTop: '#1B1540',
@@ -133,9 +133,14 @@ function describeFocus(game) {
 
 // ---------- pieces ----------
 
-export function drawCard(g, card, x, y, { selected = false, dim = false } = {}) {
+export function drawCard(g, card, x, y, { selected = false, dim = false, squash = 0 } = {}) {
   g.globalAlpha = dim ? 0.45 : 1;
-  g.drawImage(card.faceDown ? sprite('card:back') : cardFace(card), Math.round(x), Math.round(y));
+  const img = card.faceDown ? sprite('card:back') : cardFace(card);
+  // Squash: a few pixels wider and shorter for a moment after it's picked, feet planted.
+  const sx = Math.round(squash * 4);
+  const sy = Math.round(squash * 5);
+  if (sx || sy) g.drawImage(img, Math.round(x) - sx / 2, Math.round(y) + sy, L.CARD_W + sx, L.CARD_H - sy);
+  else g.drawImage(img, Math.round(x), Math.round(y));
   if (card.stuck) {
     g.strokeStyle = '#E2473F';
     g.lineWidth = 2;
@@ -210,7 +215,53 @@ function drawHeader(g, game) {
   const run = game.run;
   text(g, `WEEK ${run.week}/${R.WEEK_COUNT} · ${DAY_KINDS[run.dayIndex].name.toUpperCase()}`, 12, L.HEADER_Y, { size: 8 });
   const t = run.tickets + (run.day && run.phase === 'day' ? run.day.ticketsEarned - run.day.ticketsSpent : 0);
-  text(g, `${t} TICKETS`, L.W - 12, L.HEADER_Y, { size: 8, align: 'right', colour: PALETTE.gold });
+  text(g, `${t} TICKETS`, L.W - 24, L.HEADER_Y, { size: 8, align: 'right', colour: PALETTE.gold });
+  drawGear(g, L.GEAR.x + 2, L.GEAR.y + 2);
+}
+
+/** A small 8 × 8 gear icon. */
+function drawGear(g, x, y) {
+  const rows = ['..#..#..', '.######.', '.##..##.', '##....##', '##....##', '.##..##.', '.######.', '..#..#..'];
+  g.fillStyle = PALETTE.light;
+  rows.forEach((r, j) => [...r].forEach((ch, i) => ch === '#' && g.fillRect(x + i, y + j, 1, 1)));
+}
+
+// ---------- settings ----------
+
+function drawSettings(g, game, hits) {
+  const st = game.settings;
+  g.fillStyle = 'rgba(18,14,31,0.75)';
+  g.fillRect(0, 0, L.W, L.H);
+  const p = L.SETTINGS;
+  box(g, p.x, p.y, p.w, p.h, PALETTE.panel, PALETTE.gold);
+  text(g, 'SETTINGS', L.W / 2, p.y + 10, { size: 12, align: 'center', colour: PALETTE.gold });
+  const row = (i, label) => {
+    const y = p.y + 40 + i * 44;
+    text(g, label, p.x + 12, y, { size: 8, colour: PALETTE.dim });
+    return y + 12;
+  };
+  const choice = (id, label, x, y, w, on) => {
+    const r = { x, y, w, h: 22 };
+    box(g, r.x, r.y, r.w, r.h, on ? '#C2384F' : '#2E2552', on ? PALETTE.gold : PALETTE.ink);
+    text(g, label, x + w / 2, y + 7, { size: 8, align: 'center', colour: on ? PALETTE.light : PALETTE.dim });
+    hits.push({ id, rect: r });
+  };
+  let y = row(0, 'SCREEN EFFECT');
+  ['off', 'low', 'full'].forEach((v, i) => choice(`set:crt:${v}`, v.toUpperCase(), p.x + 12 + i * 70, y, 64, st.crt === v));
+  y = row(1, 'MOTION');
+  choice('set:motion:full', 'FULL', p.x + 12, y, 99, !st.reducedMotion);
+  choice('set:motion:reduced', 'REDUCED', p.x + 117, y, 99, st.reducedMotion);
+  for (const [i, key, label] of [
+    [2, 'music', 'MUSIC'],
+    [3, 'sfx', 'SOUND'],
+  ]) {
+    y = row(i, label);
+    choice(`set:${key}:-`, '-', p.x + 12, y, 40, false);
+    text(g, `${Math.round(st[key] * 100)}%`, p.x + p.w / 2, y + 4, { size: 10, align: 'center' });
+    choice(`set:${key}:+`, '+', p.x + p.w - 52, y, 40, false);
+  }
+  drawButton(g, L.SETTINGS_DONE, 'DONE', true, '#C2384F');
+  hits.push({ id: 'set:close', rect: L.SETTINGS_DONE });
 }
 
 function bounce(game, kind, index) {
@@ -318,11 +369,44 @@ function drawCounters(g, game) {
   const label = combo ? `${combo.name.toUpperCase()}${lvl > 1 ? ` LV${lvl}` : ''}` : 'PICK UP TO 5 RIDES';
   text(g, label, L.W / 2, L.COMBO_Y - 2, { size: 8, align: 'center', colour: combo ? PALETTE.gold : PALETTE.dim });
   const { y, h, w, guestsX, thrillX } = L.COUNTER;
-  box(g, guestsX, y, w, h, PALETTE.guests);
-  box(g, thrillX, y, w, h, PALETTE.thrill);
-  text(g, shown ? fmt(shown.guests) : '0', guestsX + w / 2, y + 7, { size: 16, align: 'center', maxWidth: w - 4 });
-  text(g, shown ? fmt(shown.thrill) : '0', thrillX + w / 2, y + 7, { size: 16, align: 'center', maxWidth: w - 4 });
+  const still = game.settings?.reducedMotion;
+  // The counter that just changed jumps and jitters for 150 ms.
+  const jolt = (which) => {
+    const b = game.bump;
+    if (!a || !b || b.which !== which || still) return [0, 0];
+    const age = (game.clock ?? 0) - b.at;
+    return age < 150 ? [Math.round(Math.sin(age / 12) * 2), age < 60 ? -2 : 0] : [0, 0];
+  };
+  // On fire: once this Showtime alone would reach the target, the counters burn.
+  const d = game.run.day;
+  const need = d ? d.target - (a ? a.before : d.attendance) : Infinity;
+  const burning = a && shown && (shown.guests * shown.thrill >= need || (a.phase === 'total' && a.result.onFire));
+  for (const [which, x, colour] of [
+    ['guests', guestsX, PALETTE.guests],
+    ['thrill', thrillX, PALETTE.thrill],
+  ]) {
+    const [jx, jy] = jolt(which);
+    if (burning) drawFlames(g, x + jx, y + jy, w, game.clock ?? 0, still);
+    box(g, x + jx, y + jy, w, h, colour);
+    text(g, shown ? fmt(shown[which]) : '0', x + jx + w / 2, y + jy + 7, { size: 16, align: 'center', maxWidth: w - 4 });
+  }
   text(g, '×', L.W / 2, y + 7, { size: 16, align: 'center' });
+}
+
+/** Pixel flames licking up from the top edge of a counter. */
+function drawFlames(g, x, y, w, clock, still) {
+  const t = still ? 0 : Math.floor(clock / 70);
+  for (let i = 2; i < w - 2; i += 3) {
+    const h = 3 + ((i * 7 + t * 13 + ((i * t) % 5)) % 7);
+    g.fillStyle = '#E2473F';
+    g.fillRect(x + i, y - h, 3, h);
+    g.fillStyle = '#FF8A3D';
+    g.fillRect(x + i + 1, y - h + 2, 1, Math.max(0, h - 2));
+    if (h > 6) {
+      g.fillStyle = PALETTE.gold;
+      g.fillRect(x + i + 1, y - 3, 1, 3);
+    }
+  }
 }
 
 function drawBossBanner(g, game) {
@@ -350,9 +434,20 @@ function drawPlayArea(g, game, time) {
   const a = game.anim;
   if (!a) return;
   const n = a.played.length;
+  // Each card flies in an arc from its queue slot, one after another.
+  const slots = a.fly < FLY_MS && game.run.day ? queueSlots(game) : [];
   a.played.forEach((card, i) => {
     const scoring = a.result.scoring.includes(i);
-    drawCard(g, { ...card, faceDown: false }, L.playedX(i, n), L.PLAYED_Y + bounce(game, 'card', i), { dim: !scoring });
+    let x = L.playedX(i, n);
+    let y = L.PLAYED_Y + bounce(game, 'card', i);
+    const from = slots.find((s) => s.queueIndex === a.order?.[i]);
+    if (from) {
+      const k = Math.max(0, Math.min(1, (a.fly - i * 30) / (FLY_MS - (n - 1) * 30)));
+      const e = 1 - (1 - k) * (1 - k);
+      x = from.x + (x - from.x) * e;
+      y = from.y + (y - from.y) * e - Math.sin(Math.PI * k) * 28;
+    }
+    drawCard(g, { ...card, faceDown: false }, x, y, { dim: a.fly >= FLY_MS && !scoring });
   });
   const run = game.run;
   for (const p of a.pops) {
@@ -398,10 +493,15 @@ function drawDay(g, game, time, hits) {
   drawBossBanner(g, game);
   drawPlayArea(g, game, time);
   if (!game.anim) {
-    for (const s of queueSlots(game)) {
-      drawCard(g, d.queue[s.queueIndex], s.x, s.y, { selected: game.selected.includes(s.queueIndex) });
+    const still = game.settings?.reducedMotion;
+    const clock = game.clock ?? 0;
+    queueSlots(game).forEach((s, slot) => {
+      // A gentle idle bob, each card out of step with its neighbours.
+      const bob = still ? 0 : Math.round(Math.sin(clock / 500 + slot * 0.9) * 1);
+      const sq = game.squash?.index === s.queueIndex && !still ? Math.max(0, 1 - (clock - game.squash.at) / 140) : 0;
+      drawCard(g, d.queue[s.queueIndex], s.x, s.y + bob, { selected: game.selected.includes(s.queueIndex), squash: sq });
       hits.push({ id: `card:${s.queueIndex}`, rect: { x: s.x, y: s.y, w: L.CARD_W, h: L.CARD_H } });
-    }
+    });
     text(g, `DECK ${d.drawPile.length}`, 12, L.INFO_Y, { size: 7, colour: PALETTE.dim, outline: false });
     text(g, `SHOWTIMES ${d.showtimesLeft} · CLOSURES ${d.closuresLeft}`, L.W - 12, L.INFO_Y, { size: 7, colour: PALETTE.dim, outline: false, align: 'right' });
   }
@@ -563,11 +663,15 @@ function drawEnd(g, game, hits) {
 
 // ---------- frame ----------
 
-export function render(g, game, time) {
+export function render(g, game, time, { background = true } = {}) {
   const hits = [];
   g.imageSmoothingEnabled = false;
   const ph = game.run.phase;
-  drawBackground(g, game, time);
+  if (background) drawBackground(g, game, time);
+  // Screen shake (capped at 4 px in game.js), off with reduced motion.
+  const sh = game.settings?.reducedMotion ? 0 : Math.round(game.shake ?? 0);
+  g.save();
+  if (sh) g.translate(Math.round(Math.sin(time / 17) * sh), Math.round(Math.cos(time / 23) * sh));
   drawHeader(g, game);
   drawMascots(g, game, hits);
   drawConsumables(g, game, hits);
@@ -580,7 +684,13 @@ export function render(g, game, time) {
     hits.length = 0;
     drawEnd(g, game, hits);
   }
+  g.restore();
   drawPanel(g, game, hits);
   drawFlash(g, game);
+  hits.push({ id: 'settings', rect: L.GEAR });
+  if (game.settingsOpen && game.settings) {
+    hits.length = 0;
+    drawSettings(g, game, hits);
+  }
   return hits;
 }

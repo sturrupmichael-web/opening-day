@@ -9,6 +9,10 @@ export const CARD_H = 64;
 export const TILE = 36;
 
 export const HEADER_Y = 6;
+// The settings gear, top right (a bigger tap target than the icon).
+export const GEAR = { x: 250, y: 2, w: 18, h: 16 };
+export const SETTINGS = { x: 16, y: 90, w: 238, h: 230 };
+export const SETTINGS_DONE = { x: 16, y: 334, w: 238, h: 40 };
 export const BAR = { x: 12, y: 19, w: 246, h: 12 };
 export const MASCOT_Y = 36;
 export const CONSUMABLES = { y: 77, h: 16, w: 118, xs: [12, 140] };
