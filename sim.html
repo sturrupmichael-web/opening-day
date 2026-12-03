@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Opening Day simulator</title>
+  <style>
+    body { margin: 0; padding: 16px; background: #1B1540; color: #FFF6E6; font: 14px ui-monospace, Menlo, Consolas, monospace; }
+    label, button { margin-right: 12px; }
+    input { width: 6em; }
+    pre { white-space: pre-wrap; }
+  </style>
+</head>
+<body>
+  <h1>Balance simulator</h1>
+  <p>Plays bot runs with the current data files and reports how far they get. Local only: run <code>npm run serve</code> and open <code>/sim.html</code>.</p>
+  <label>Runs <input id="runs" type="number" value="500" min="1"></label>
+  <label>Seed <input id="seed" value="sim"></label>
+  <button id="go">Run</button>
+  <span id="progress"></span>
+  <pre id="out"></pre>
+  <script type="module">
+    import { simulate, report } from './src/sim/sim.js';
+    const $ = (id) => document.getElementById(id);
+    $('go').onclick = async () => {
+      const runs = Number($('runs').value) || 100;
+      const seed = $('seed').value;
+      $('out').textContent = '';
+      // Run in chunks so the page stays responsive and shows progress.
+      const chunk = 25;
+      const parts = [];
+      for (let i = 0; i < runs; i += chunk) {
+        parts.push(simulate({ runs: Math.min(chunk, runs - i), seed: `${seed}-${i / chunk}` }));
+        $('progress').textContent = `${Math.min(i + chunk, runs)} / ${runs}`;
+        await new Promise((r) => setTimeout(r));
+      }
+      const merged = parts.reduce((a, b) => ({
+        runs: a.runs + b.runs,
+        wins: a.wins + b.wins,
+        reached: a.reached.map((n, w) => n + b.reached[w]),
+        lostAt: Object.fromEntries([...new Set([...Object.keys(a.lostAt), ...Object.keys(b.lostAt)])].map((k) => [k, (a.lostAt[k] ?? 0) + (b.lostAt[k] ?? 0)])),
+        picks: Object.fromEntries([...new Set([...Object.keys(a.picks), ...Object.keys(b.picks)])].map((k) => [k, (a.picks[k] ?? 0) + (b.picks[k] ?? 0)])),
+        held: {},
+        bestHand: Math.max(a.bestHand, b.bestHand),
+      }));
+      $('out').textContent = report(merged);
+    };
+  </script>
+</body>
+</html>

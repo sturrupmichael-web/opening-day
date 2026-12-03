@@ -1,12 +1,15 @@
-// The playable day (Milestone 2): selection, Showtimes, Closures and the scoring
-// animation, on top of the pure engine. No DOM here; main.js wires input and drawing.
+// The game screen's state and actions, on top of the pure run engine (engine/run.js).
+// No DOM here; main.js wires input and render.js draws.
 //
-// While a Showtime animates, the engine has already moved on (`anim.nextDay`); the
-// screen replays result.steps one pop at a time and only then commits the new day.
+// While a Showtime animates, the engine has already moved on (`anim.next`); the screen
+// replays result.steps one pop at a time and only then shows the new state.
+//
+// game.focus is whatever the player tapped for details (a mascot, a consumable, a shop
+// item, a pack choice). The info panel shows it with its action buttons.
 
-import { createDay, playShowtime, closeCards } from '../engine/day.js';
-import { makeMascot } from '../../data/mascots.js';
-import { dayTarget, DEFAULTS } from '../../data/weeks.js';
+import * as R from '../engine/run.js';
+import { DEFAULTS } from '../../data/weeks.js';
+import { MASCOT_BY_ID, makeMascot } from '../../data/mascots.js';
 import { tick, kaChing, thud, fanfare } from '../audio.js';
 
 export const STEP_MS = 260;
@@ -20,78 +23,91 @@ export function displayOrder(queue) {
     .sort((a, b) => queue[b].rank - queue[a].rank || landOrder[queue[a].land] - landOrder[queue[b].land]);
 }
 
-export function createGame({ seed, mascots = ['ticketTaker', 'twinSpinners'], speed = 1, week = 1, dayIndex = 0 } = {}) {
-  const game = {
-    seed: String(seed ?? Math.floor(Math.random() * 1e9)),
-    dayNumber: 1,
-    week,
-    dayIndex,
-    mascotIds: mascots,
-    speed,
-    selected: [],
-    anim: null,
-    flash: null,
-    day: null,
-  };
-  startDay(game);
+export function createGame({ seed, speed = 1, mascots = [] } = {}) {
+  const game = { speed, selected: [], anim: null, flash: null, focus: null, runNumber: 0, baseSeed: String(seed ?? Math.floor(Math.random() * 1e9)), startMascots: mascots };
+  newRun(game);
   return game;
 }
 
-function startDay(game) {
-  game.day = createDay({
-    seed: `${game.seed}:${game.dayNumber}`,
-    target: dayTarget(game.week, game.dayIndex),
-    mascots: game.mascotIds.map((id) => makeMascot(id)),
-  });
+export function newRun(game) {
+  game.runNumber += 1;
+  const seed = game.runNumber === 1 ? game.baseSeed : `${game.baseSeed}-${game.runNumber}`;
+  game.run = R.createRun({ seed });
+  // For playtesting: ?mascots=... hands you mascots at the start.
+  for (const id of game.startMascots) if (MASCOT_BY_ID[id]) game.run.mascots.push(makeMascot(id, { price: 4 }));
   game.selected = [];
   game.anim = null;
-}
-
-export function nextDay(game) {
-  game.dayNumber += 1;
-  startDay(game);
+  game.focus = null;
 }
 
 export const busy = (game) => game.anim !== null;
+export const phase = (game) => game.run.phase;
+export const day = (game) => game.run.day;
+
+function say(game, text) {
+  game.flash = { text, age: 0 };
+}
+
+/** Runs an engine action; on a refusal, shows why instead of throwing. */
+function act(game, fn) {
+  try {
+    game.run = fn(game.run);
+    return true;
+  } catch (e) {
+    say(game, e.message);
+    return false;
+  }
+}
+
+// ---------- day ----------
 
 export function toggle(game, queueIndex) {
-  if (busy(game) || game.day.status !== 'playing') return;
+  if (busy(game) || phase(game) !== 'day') return;
+  const card = day(game).queue[queueIndex];
+  if (card?.stuck) return say(game, 'That ride is stuck');
   const at = game.selected.indexOf(queueIndex);
   if (at >= 0) game.selected.splice(at, 1);
   else if (game.selected.length < DEFAULTS.maxPlay) game.selected.push(queueIndex);
-  else game.flash = { text: 'Up to 5 rides', age: 0 };
+  else say(game, 'Up to 5 rides');
 }
 
+const sortedSelection = (game) => [...game.selected].sort((a, b) => a - b);
+
 export function canPlay(game) {
-  return !busy(game) && game.day.status === 'playing' && game.selected.length > 0;
+  return !busy(game) && phase(game) === 'day' && game.selected.length > 0 && !R.playProblem(day(game), sortedSelection(game));
 }
 export function canClose(game) {
-  return canPlay(game) && game.day.closuresLeft > 0;
+  return !busy(game) && phase(game) === 'day' && game.selected.length > 0 && !R.closeProblem(day(game), sortedSelection(game));
 }
 
 export function play(game) {
-  if (!canPlay(game)) return false;
-  const order = [...game.selected].sort((a, b) => a - b);
-  const played = order.map((i) => game.day.queue[i]);
-  const { day, result } = playShowtime(game.day, order);
-  game.anim = { played, result, nextDay: day, step: 0, t: 0, phase: 'steps', pops: [], shown: { ...result.steps[0] } };
+  if (busy(game) || phase(game) !== 'day' || !game.selected.length) return false;
+  const order = sortedSelection(game);
+  const problem = R.playProblem(day(game), order);
+  if (problem) return say(game, problem), false;
+  const played = order.map((i) => day(game).queue[i]);
+  const { run, result } = R.play(game.run, order);
+  game.anim = { played, result, next: run, step: 0, t: 0, phase: 'steps', pops: [], shown: { ...result.steps[0] }, before: day(game).attendance };
   game.selected = [];
+  game.focus = null;
   return true;
 }
 
 export function close(game) {
-  if (!canClose(game)) return false;
-  game.day = closeCards(game.day, [...game.selected].sort((a, b) => a - b));
-  game.selected = [];
-  thud();
-  return true;
+  if (busy(game) || phase(game) !== 'day' || !game.selected.length) return false;
+  const ok = act(game, (r) => R.close(r, sortedSelection(game)));
+  if (ok) {
+    game.selected = [];
+    thud();
+  }
+  return ok;
 }
 
 /** Advances the animation by dt milliseconds. Returns true while something moves. */
 export function update(game, dt) {
   if (game.flash) {
     game.flash.age += dt;
-    if (game.flash.age > 1200) game.flash = null;
+    if (game.flash.age > 1500) game.flash = null;
   }
   const a = game.anim;
   if (!a) return !!game.flash;
@@ -116,9 +132,10 @@ export function update(game, dt) {
       else tick(a.step);
     }
   } else if (a.phase === 'total' && a.t >= TOTAL_MS) {
-    game.day = a.nextDay;
+    game.run = a.next;
     game.anim = null;
-    if (game.day.status !== 'playing') fanfare(game.day.status === 'won');
+    if (phase(game) === 'payout') fanfare(true);
+    if (phase(game) === 'lost') fanfare(false);
   }
   return true;
 }
@@ -138,5 +155,80 @@ export function skip(game) {
 
 /** Attendance as shown: the old figure until the total lands. */
 export function shownAttendance(game) {
-  return game.anim ? game.anim.nextDay.attendance - (game.anim.phase === 'total' ? 0 : game.anim.result.total) : game.day.attendance;
+  const a = game.anim;
+  if (a) return a.before + (a.phase === 'total' ? a.result.total : 0);
+  return day(game)?.attendance ?? 0;
+}
+
+// ---------- week preview, payout, run end ----------
+
+export const startDay = (game) => act(game, R.startDay) && ((game.focus = null), true);
+export const skipDay = (game) => act(game, R.skipDay);
+export const collect = (game) => act(game, R.collectPayout);
+
+// ---------- shop and packs ----------
+
+export const reroll = (game) => act(game, R.reroll);
+export const leaveShop = (game) => act(game, R.leaveShop) && ((game.focus = null), true);
+export const skipPack = (game) => act(game, R.skipPack) && ((game.focus = null), true);
+
+// ---------- focus (the info panel) and its actions ----------
+
+export function setFocus(game, focus) {
+  if (busy(game)) return;
+  const same = game.focus && focus && game.focus.type === focus.type && game.focus.index === focus.index;
+  game.focus = same ? null : focus;
+}
+
+/**
+ * The info panel's buttons for the current focus: [{ id, label, enabled }].
+ * id is passed to focusAction.
+ */
+export function focusActions(game) {
+  const f = game.focus;
+  const run = game.run;
+  if (!f) return [];
+  if (f.type === 'mascot') {
+    if (['shop', 'select'].includes(run.phase)) return [{ id: 'sell', label: `SELL +${R.sellValue(run.mascots[f.index])}`, enabled: true }];
+    return [];
+  }
+  if (f.type === 'consumable') {
+    const problem = R.useProblem(run, f.index, sortedSelection(game));
+    return [
+      { id: 'use', label: 'USE', enabled: !problem, why: problem },
+      { id: 'discard', label: 'DISCARD', enabled: true },
+    ];
+  }
+  if (f.type === 'shelf' || f.type === 'pack' || f.type === 'voucher') {
+    const problem = R.buyProblem(run, f.type, f.index);
+    return [{ id: 'buy', label: 'BUY', enabled: !problem, why: problem }];
+  }
+  if (f.type === 'choice') {
+    const problem = R.packProblem(run, f.index);
+    return [{ id: 'take', label: 'TAKE', enabled: !problem, why: problem }];
+  }
+  return [];
+}
+
+export function focusAction(game, id) {
+  const f = game.focus;
+  if (!f) return false;
+  const action = focusActions(game).find((a) => a.id === id);
+  if (!action) return false;
+  if (!action.enabled) return say(game, action.why ?? 'Not now'), false;
+  let ok = false;
+  if (id === 'sell') ok = act(game, (r) => R.sellMascot(r, f.index));
+  else if (id === 'use') {
+    ok = act(game, (r) => R.useConsumable(r, f.index, sortedSelection(game)));
+    if (ok) game.selected = [];
+  } else if (id === 'discard') ok = act(game, (r) => R.discardConsumable(r, f.index));
+  else if (id === 'buy') ok = act(game, (r) => R.buy(r, f.type, f.index));
+  else if (id === 'take') ok = act(game, (r) => R.choosePack(r, f.index));
+  if (ok) game.focus = null;
+  return ok;
+}
+
+export function moveMascot(game, from, to) {
+  if (busy(game) || from === to) return false;
+  return act(game, (r) => R.moveMascot(r, from, to));
 }

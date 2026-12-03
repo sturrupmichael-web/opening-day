@@ -15,5 +15,5 @@ export default [
       eqeqeq: ['error', 'smart'],
     },
   },
-  { files: ['*.mjs', 'tests/**/*.mjs'], languageOptions: { globals: { ...globals.node } } },
+  { files: ['*.mjs', 'tests/**/*.mjs', 'tools/**/*.mjs'], languageOptions: { globals: { ...globals.node } } },
 ];

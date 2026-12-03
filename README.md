@@ -9,7 +9,7 @@ published game will be a single self-contained `index.html`.
 
 ## Play it
 
-- **Online:** <https://michaelsturrup.com/opening-day/> (once deployed).
+- **Online:** <https://michaelsturrup.com/opening-day/>
 - **Locally:**
 
   ```sh
@@ -26,19 +26,49 @@ published game will be a single self-contained `index.html`.
 | Play a Showtime | Play, or `Enter` | Play |
 | Close (discard and redraw) | Close, or `Backspace` | Close |
 | Skip the scoring animation | click, or `Enter` | tap |
+| Details (mascot, consumable, shop item) | click it | tap it |
+| Reorder mascots | drag | drag |
+| Close the details panel | `Esc`, or click elsewhere | tap elsewhere |
 | Mute | `M` | |
 
-URL options: `?seed=abc` (same seed, same deck), `?speed=4` (faster scoring),
-`?mascots=ticketTaker,fireworksTech` (pick the held mascots, or `?mascots=` for none).
+URL options: `?seed=abc` (same seed, same run), `?speed=4` (faster scoring),
+`?mascots=ticketTaker,fireworksTech` (start with these mascots, for playtesting).
 
-## Status: Milestone 2, one playable day
+## Status: Milestone 3, the full run
 
-A single Week 1 Weekday (target 300) with placeholder boxes: draw 8, tap to select, play
-or close, and watch every point of Guests and Thrill pop as it's added. Two starter
-mascots (Ticket Taker, Twin Spinners) are held so mascot pops show up too.
-The screen is a 270 × 480 canvas, integer-scaled on desktop and stretched to fit on
-phones. Code: `src/main.js` (input, loop), `src/ui/` (game flow, layout, drawing),
-`src/audio.js` (synthesized ticks).
+A whole season with placeholder graphics (the look is Milestone 4):
+
+- **8 weeks × 3 days** (Weekday, Weekend, Boss Event). The week preview shows all three
+  targets and the boss's rule; skip a Weekday or Weekend for its **Promo Tag** (free
+  pack, free mascot, double pay).
+- **15 Boss Events**: 12 regular ones unlocked by week, plus 3 finals for week 8
+  (`data/bosses.js`).
+- **Tickets**: pay per day, +1 per unused Showtime, interest of 1 per 5 held (max 5).
+- **Gift Shop** after every won day: 2 shelf slots, 2 Souvenir Packs, a weekly Park
+  Upgrade, rerolls (5, then +1 each) and selling mascots for half (`data/shop.js`).
+- **All 24 mascots** (`data/mascots.js`), drag to reorder.
+- **Consumables** (hold 2): 15 Blueprints, 12 Attraction Plans, 8 Fireworks
+  (`data/consumables.js`). Blueprints act on cards you select in your queue.
+- **Run engine** (`src/engine/run.js`): pure functions, every move logged, so
+  `replayRun(seed, log)` rebuilds a run exactly (for the daily run's score checks).
+
+### Balance simulator
+
+```sh
+npm run sim -- 1000          # 1,000 bot runs: win rate by week, where runs end, mascot picks
+```
+
+Or open `/sim.html` with `npm run serve`. The bot (`src/sim/bot.js`) plays the best
+hand it can find, closes for flush and pair draws, and buys mascots and Plans. It's a
+simple player, so treat its numbers as a baseline to compare changes against, not as
+the real win rate.
+
+### Milestone 2: one playable day
+
+The day screen: draw 8, tap to select, play or close, and watch every point of Guests and
+Thrill pop as it's added. The screen is a 270 × 480 canvas, integer-scaled on desktop and
+stretched to fit on phones. Code: `src/main.js` (input, loop), `src/ui/` (game flow,
+layout, drawing), `src/audio.js` (synthesized ticks).
 
 ### Milestone 1: the scoring engine
 
@@ -47,7 +77,7 @@ phones. Code: `src/main.js` (input, loop), `src/ui/` (game flow, layout, drawing
 - **Scoring** (`src/engine/score.js`): `score(played, state)` returns the total plus a
   `steps` list, one entry per on-screen pop, with running Guests and Thrill. Covers
   combo levels, enhancements, editions, stamps, re-triggers and boss debuffs.
-- **Mascots** (`data/mascots.js`): 12 of the 24 launch mascots, covering every hook
+- **Mascots** (`data/mascots.js`): hooks for every kind of effect
   (`onCardScored`, `onHandScored`, `retriggers`, `onDayEnd`, and Park Planner's copy).
 - **Seeded RNG** (`src/engine/rng.js`): mulberry32, split into deck / shop / packs /
   bosses streams. Same seed + same moves = same run.
@@ -80,7 +110,7 @@ npm run lint
 
 1. ~~Scoring engine~~
 2. ~~One playable day with placeholder boxes and score pops~~
-3. Full run: 8 weeks, Boss Events, Gift Shop, packs, all 24 mascots, balance simulator
+3. ~~Full run: 8 weeks, Boss Events, Gift Shop, packs, all 24 mascots, balance simulator~~
 4. The look: pixel art, CRT shader, animated background, juice, synthesized audio
 5. Meta: starting parks, Crowd Levels, Park Map, skyline and share image
 6. Ship: daily run, leaderboard, games.json card, PWA offline play
