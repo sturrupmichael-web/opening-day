@@ -4,7 +4,7 @@
 import { playRun } from './bot.js';
 import { WEEK_COUNT } from '../engine/run.js';
 
-export function simulate({ runs = 200, seed = 'sim', onProgress } = {}) {
+export function simulate({ runs = 200, seed = 'sim', park = 'classic', crowd = 1, onProgress } = {}) {
   const reached = Array(WEEK_COUNT + 2).fill(0);
   const lostAt = {};
   const picks = {};
@@ -12,7 +12,7 @@ export function simulate({ runs = 200, seed = 'sim', onProgress } = {}) {
   let wins = 0;
   let bestHand = 0;
   for (let i = 0; i < runs; i++) {
-    const run = playRun(`${seed}-${i}`);
+    const run = playRun(`${seed}-${i}`, { park, crowd });
     if (run.phase === 'won') wins++;
     const week = run.phase === 'won' ? WEEK_COUNT + 1 : run.week;
     for (let w = 1; w <= week; w++) reached[w]++;
@@ -25,13 +25,13 @@ export function simulate({ runs = 200, seed = 'sim', onProgress } = {}) {
     bestHand = Math.max(bestHand, run.stats.bestHand);
     onProgress?.(i + 1, runs);
   }
-  return { runs, wins, winRate: wins / runs, reached, lostAt, picks, held, bestHand };
+  return { runs, park, crowd, wins, winRate: wins / runs, reached, lostAt, picks, held, bestHand };
 }
 
 /** Plain-text report. */
 export function report(s) {
   const pct = (n) => `${((100 * n) / s.runs).toFixed(1)}%`.padStart(6);
-  const lines = [`${s.runs} runs, ${s.wins} won (${pct(s.wins).trim()}). Best single hand: ${s.bestHand.toLocaleString('en-US')}`, '', 'Reached week:'];
+  const lines = [`${s.park ?? 'classic'} park, Crowd Level ${s.crowd ?? 1}: ${s.runs} runs, ${s.wins} won (${pct(s.wins).trim()}). Best single hand: ${s.bestHand.toLocaleString('en-US')}`, '', 'Reached week:'];
   for (let w = 1; w < s.reached.length - 1; w++) lines.push(`  week ${w}  ${pct(s.reached[w])}  ${'#'.repeat(Math.round((40 * s.reached[w]) / s.runs))}`);
   lines.push(`  won     ${pct(s.reached.at(-1))}`, '', 'Lost on (week.day, 0 Weekday / 1 Weekend / 2 Boss):');
   for (const [k, n] of Object.entries(s.lostAt).sort((a, b) => b[1] - a[1]).slice(0, 10)) lines.push(`  ${k}  ${pct(n)}`);
