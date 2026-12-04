@@ -2,9 +2,10 @@
 // It draws the animated background behind the game (carousel-light spirals and drifting
 // bulb dots that shift from dusk to night over the season, and speed up and turn red on
 // the last Showtime), then the worn-CRT look, in this order:
-//   1. barrel curve   2. chromatic offset   3. bloom   4. scanlines + phosphor bleed
+//   1. barrel curve   2. chromatic offset   3. bloom   4. scanlines
 //   5. grain + flicker   6. vignette
-// strength 0 (Off) draws the background and crisp pixels only.
+// strength 0 (Off) draws the background and crisp pixels only. Low (0.5) is curve,
+// scanlines, light grain and vignette; colour fringing and bloom are Full only.
 //
 // If WebGL2 isn't available, createDisplay() returns null and main.js draws the game
 // canvas straight to the screen with a plain background.
@@ -40,9 +41,17 @@ vec2 barrel(vec2 uv) {
   return 0.5 + c * (1.0 + uStrength * 0.12 * r2) / (1.0 + uStrength * 0.12 * 0.25);
 }
 
+// Sharp pixels at any scale: each game pixel is a solid block, and only the one device
+// pixel on a block's edge is blended with its neighbour. Plain nearest sampling at a
+// non-whole scale (phones) makes 1 px strokes uneven, and full bilinear blurs them.
+// The texture is premultiplied, so blending with transparent pixels can't darken edges.
 vec4 game(vec2 uv) {
-  ivec2 p = ivec2(clamp(floor(uv * uSize), vec2(0.0), uSize - 1.0));
-  return texelFetch(uGame, p, 0);
+  vec2 p = uv * uSize;
+  vec2 i = floor(p);
+  vec2 f = p - i;
+  vec2 s = max(uOut / uSize, vec2(1.0)); // device pixels per game pixel
+  vec2 c = i + 0.5 + clamp((f - 0.5) * s, -0.5, 0.5);
+  return texture(uGame, c / uSize);
 }
 
 // The animated field, drawn on the game's own pixel grid so it stays chunky.
@@ -87,7 +96,7 @@ vec3 background(vec2 uv) {
 
 vec3 scene(vec2 uv) {
   vec4 g = game(uv);
-  return mix(background(uv), g.rgb, g.a);
+  return background(uv) * (1.0 - g.a) + g.rgb;
 }
 
 void main() {
@@ -99,34 +108,33 @@ void main() {
   vec2 texel = 1.0 / uSize;
   vec2 fromCentre = uv - 0.5;
 
-  // Chromatic offset: red and blue about 0.6 px apart, stronger toward the edges.
-  vec2 ca = fromCentre * texel * 0.6 * 2.0 * uStrength * (1.0 + 2.0 * length(fromCentre));
+  // Effects that soften edges only come in above Low, so text stays crisp by default.
+  float hi = clamp(uStrength * 2.0 - 1.0, 0.0, 1.0); // 0 at Low, 1 at Full
+
+  // Chromatic offset: red and blue up to about 1.5 device pixels apart at the edges.
+  vec2 ca = fromCentre * 3.0 / uOut * hi;
   vec3 col;
   col.r = scene(uv + ca).r;
   col.g = scene(uv).g;
   col.b = scene(uv - ca).b;
 
-  // Phosphor bleed: a gentle horizontal blur.
-  vec3 side = scene(uv + vec2(texel.x * 0.5, 0.0)) + scene(uv - vec2(texel.x * 0.5, 0.0));
-  col = mix(col, side * 0.5, 0.25 * uStrength);
-
-  // Bloom: bright pixels nearby glow softly.
+  // Bloom: very bright pixels nearby glow softly.
   vec3 glow = vec3(0.0);
   for (int i = 0; i < 8; i++) {
     float an = float(i) * 0.785398;
-    vec3 s = game(uv + vec2(cos(an), sin(an)) * texel * 2.5).rgb;
+    vec3 s = game(uv + vec2(cos(an), sin(an)) * texel * 1.5).rgb;
     float l = dot(s, vec3(0.299, 0.587, 0.114));
-    glow += s * smoothstep(0.62, 0.95, l);
+    glow += s * smoothstep(0.8, 1.0, l);
   }
-  col += glow / 8.0 * 0.45 * uStrength;
+  col += glow / 8.0 * 0.3 * hi;
 
   // Scanlines: the lower half of each game pixel row dimmed 12–18%.
   float row = fract(uv.y * uSize.y);
-  col *= 1.0 - step(0.5, row) * (0.15 * uStrength);
+  col *= 1.0 - step(0.5, row) * (0.12 * uStrength);
 
   // Grain and flicker.
   float n = hash(floor(vUv * uOut) + floor(uTime * 24.0)) - 0.5;
-  col += n * 0.06 * uStrength;
+  col += n * 0.04 * uStrength * uStrength;
   col *= 1.0 + 0.012 * sin(uTime * 50.0) * uStrength;
 
   // Vignette at the corners.
@@ -197,11 +205,12 @@ export function createDisplay(canvas) {
 
   const tex = gl.createTexture();
   gl.bindTexture(gl.TEXTURE_2D, tex);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+  // Linear, but game() picks coordinates so only block edges are blended.
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-  gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+  gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
 
   const u = Object.fromEntries(['uGame', 'uSize', 'uOut', 'uTime', 'uStrength', 'uNight', 'uUrgent', 'uPulse'].map((n) => [n, gl.getUniformLocation(prog, n)]));
   gl.uniform1i(u.uGame, 0);

@@ -48,7 +48,8 @@ URL options: `?seed=abc` (same seed, same run), `?speed=4` (faster scoring),
   background (carousel-light spirals and drifting bulbs that go from dusk to night over
   the season, pulse with the music, and turn red and fast on the last Showtime), then a
   worn-TV look: curved glass, colour fringing, bloom, scanlines, grain, flicker and a
-  vignette. Off / Low / Full in Settings (Low by default on phones). Taps go through the
+  vignette. Off / Low / Full in Settings (Low by default on phones). Pixels stay sharp at any
+  scale, and Low leaves out the colour fringing and bloom so small text stays crisp. Taps go through the
   same curve, so they land where they look. Without WebGL2 the game draws in plain 2D.
 - **Settings** (`src/settings.js`): screen effect, reduced motion, music and sound volume,
   remembered in the browser. Reduced motion (also picked up from the system setting)
