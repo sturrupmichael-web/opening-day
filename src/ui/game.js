@@ -31,12 +31,27 @@ export function createGame({ seed, speed = 1, mascots = [] } = {}) {
   return game;
 }
 
-export function newRun(game) {
+/** Starts a new run in starting park `park` at Crowd Level `crowd` (remembered for next time). */
+export function newRun(game, { park = game.lastPark ?? 'classic', crowd = game.lastCrowd ?? 1 } = {}) {
   game.runNumber += 1;
   const seed = game.runNumber === 1 ? game.baseSeed : `${game.baseSeed}-${game.runNumber}`;
-  game.run = R.createRun({ seed });
+  game.lastPark = park;
+  game.lastCrowd = crowd;
+  game.run = R.createRun({ seed, park, crowd });
+  game.picker = null;
+  game.unlocked = null;
   // For playtesting: ?mascots=... hands you mascots at the start.
   for (const id of game.startMascots) if (MASCOT_BY_ID[id]) game.run.mascots.push(makeMascot(id, { price: 4 }));
+  game.selected = [];
+  game.anim = null;
+  game.focus = null;
+}
+
+/** Picks up a saved run where it left off. */
+export function resume(game, run) {
+  game.run = run;
+  game.lastPark = run.park;
+  game.lastCrowd = run.crowd;
   game.selected = [];
   game.anim = null;
   game.focus = null;

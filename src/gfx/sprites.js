@@ -8,6 +8,7 @@
 
 import { Pix, tone, mix, INK, makeCanvas } from './pixels.js';
 import { override, atlasVersion } from './atlas.js';
+import { parkArt } from './park.js';
 import { drawText } from './font.js';
 import { LANDS, RANK_BY_NUMBER } from '../../data/rides.js';
 
@@ -38,6 +39,8 @@ function draw(name) {
   if (kind === 'mascot') return mascotArt(a).toCanvas();
   if (kind === 'icon') return iconArt(a).toCanvas();
   if (kind === 'card' && a === 'back') return cardBack().toCanvas();
+  const park = parkArt(name);
+  if (park) return park.toCanvas();
   throw new Error(`No sprite called ${name}`);
 }
 

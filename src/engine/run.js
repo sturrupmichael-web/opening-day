@@ -13,11 +13,13 @@
 //   'won'     week 8's Boss Event beaten
 //   'lost'    out of Showtimes
 
-import { classicDeck, makeCard, LAND_IDS, ENHANCEMENTS, EDITIONS, STAMPS } from '../../data/rides.js';
+import { makeCard, LAND_IDS, ENHANCEMENTS, EDITIONS, STAMPS } from '../../data/rides.js';
 import { COMBO_BY_ID } from '../../data/combos.js';
 import { DEFAULTS, dayTarget, WEEKS, DAY_KINDS } from '../../data/weeks.js';
 import { MASCOTS, MASCOT_BY_ID, RARITIES, makeMascot, sumPassive } from '../../data/mascots.js';
-import { bossPool } from '../../data/bosses.js';
+import { bossPool, BOSSES } from '../../data/bosses.js';
+import { PARK_BY_ID } from '../../data/parks.js';
+import { crowdRules, RENTAL_DAYS } from '../../data/crowd.js';
 import { BLUEPRINTS, PLANS, FIREWORKS, CONSUMABLE_BY_ID, PRICES } from '../../data/consumables.js';
 import { ECONOMY, SHELF_WEIGHTS, PACKS, PACK_BY_ID, RIDE_PACK_EXTRAS, VOUCHERS, VOUCHER_BY_ID, TAGS, TAG_BY_ID } from '../../data/shop.js';
 import { createRng, rand, randInt } from './rng.js';
@@ -43,13 +45,17 @@ function fail(msg) {
 const voucherSum = (run, key) => run.vouchers.reduce((n, id) => n + (VOUCHER_BY_ID[id][key] ?? 0), 0);
 const voucherMax = (run, key, base) => run.vouchers.reduce((n, id) => Math.max(n, VOUCHER_BY_ID[id][key] ?? 0), base);
 
-export const mascotSlots = (run) => DEFAULTS.mascotSlots + voucherSum(run, 'mascotSlots');
+/** The run's starting park and its Crowd Level rules. */
+export const parkOf = (run) => PARK_BY_ID[run.park ?? 'classic'];
+export const crowdOf = (run) => crowdRules(run.crowd ?? 1);
+
+export const mascotSlots = (run) => DEFAULTS.mascotSlots + voucherSum(run, 'mascotSlots') + (parkOf(run).mascotSlots ?? 0);
 /** Slots in use: Season Pass mascots don't count. */
 export const mascotsUsed = (run) => run.mascots.filter((m) => m.edition !== 'seasonPass').length;
 export const hasMascotRoom = (run) => mascotsUsed(run) < mascotSlots(run);
 export const interestCap = (run) => voucherMax(run, 'interestCap', ECONOMY.interestCap);
 export const interestOn = (run, tickets = run.tickets) => Math.min(interestCap(run), Math.floor(Math.max(0, tickets) / ECONOMY.interestPer));
-export const priceOf = (run, base) => Math.max(1, Math.round(base * (1 - voucherSum(run, 'discount'))));
+export const priceOf = (run, base) => Math.max(1, Math.round(base * (1 - voucherSum(run, 'discount')))) + (parkOf(run).priceBonus ?? 0);
 export const rerollCost = (run) => Math.max(0, ECONOMY.rerollBase + run.shop.rerolls * ECONOMY.rerollStep - voucherSum(run, 'rerollDiscount'));
 export const sellValue = (m) => Math.floor((m.price ?? 0) / 2) + (m.state?.sellBonus ?? 0);
 export const isBossDay = (run) => run.dayIndex === 2;
@@ -58,20 +64,29 @@ export const dayPay = (run) => WEEKS[run.week - 1].pay[run.dayIndex];
 /** Today's target and Boss Event (if it's the boss day). */
 export function today(run) {
   const boss = isBossDay(run) ? run.weekPlan.boss : null;
-  return { boss, target: Math.round(dayTarget(run.week, run.dayIndex) * (boss?.targetScale ?? 1)) };
+  const scale = (boss?.targetScale ?? 1) * (parkOf(run).targetScale ?? 1) * (1 + crowdOf(run).targetGrowth * (run.week - 1));
+  return { boss, target: Math.round(dayTarget(run.week, run.dayIndex) * scale) };
 }
 
 // ---------- creating a run ----------
 
-export function createRun({ seed = 'opening-day', deck = classicDeck() } = {}) {
+/**
+ * A new run. `park` is a starting park id (data/parks.js), `crowd` a Crowd Level 1–8
+ * (data/crowd.js). Pass `deck` to override the park's deck (tests).
+ */
+export function createRun({ seed = 'opening-day', park = 'classic', crowd = 1, deck } = {}) {
+  const p = PARK_BY_ID[park];
+  if (!p) fail(`Unknown park: ${park}`);
   const run = {
     seed: String(seed),
+    park,
+    crowd: Math.max(1, Math.min(8, Math.round(crowd))),
     rng: createRng(seed),
     week: 1,
     dayIndex: 0,
-    tickets: DEFAULTS.startingTickets,
-    deck: structuredClone(deck),
-    mascots: [],
+    tickets: DEFAULTS.startingTickets + (p.startTickets ?? 0),
+    deck: structuredClone(deck ?? p.deck()),
+    mascots: (p.mascots ?? []).map((id) => makeMascot(id, { price: 0 })),
     consumables: [],
     comboLevels: {},
     vouchers: [],
@@ -85,7 +100,7 @@ export function createRun({ seed = 'opening-day', deck = classicDeck() } = {}) {
     pack: null,
     doublePay: false,
     nextId: 1,
-    stats: { combos: {}, mascotsBought: {}, daysWon: 0, daysSkipped: 0, bestHand: 0, weekReached: 1 },
+    stats: { combos: {}, mascotsBought: {}, daysWon: 0, daysSkipped: 0, bestHand: 0, bigHands: 0, weekReached: 1 },
     log: [],
   };
   planWeek(run);
@@ -93,7 +108,8 @@ export function createRun({ seed = 'opening-day', deck = classicDeck() } = {}) {
 }
 
 function planWeek(run) {
-  const boss = pick(run.rng, bossPool(run.week), 'bosses');
+  const pool = crowdOf(run).anyBoss && run.week < WEEK_COUNT ? BOSSES : bossPool(run.week);
+  const boss = pick(run.rng, pool, 'bosses');
   const tags = [pick(run.rng, TAGS).id, pick(run.rng, TAGS).id];
   const unowned = VOUCHERS.filter((v) => !run.vouchers.includes(v.id));
   run.weekPlan = { boss, tags, voucher: unowned.length ? pick(run.rng, unowned).id : null };
@@ -112,8 +128,11 @@ export function startDay(run0) {
     rng: run.rng,
     deck: run.deck,
     target,
-    showtimes: DEFAULTS.showtimes + voucherSum(run, 'showtimes') + sumPassive(run.mascots, 'extraShowtimes') + (boss?.showtimes ?? 0),
-    closures: Math.max(0, DEFAULTS.closures + voucherSum(run, 'closures') + run.closureBonus),
+    showtimes: Math.max(
+      1,
+      DEFAULTS.showtimes + voucherSum(run, 'showtimes') + sumPassive(run.mascots, 'extraShowtimes') + (boss?.showtimes ?? 0) + (parkOf(run).showtimes ?? 0) + (boss ? crowdOf(run).bossShowtimes : 0),
+    ),
+    closures: Math.max(0, DEFAULTS.closures + voucherSum(run, 'closures') + run.closureBonus + crowdOf(run).closures),
     queueSize: Math.max(1, DEFAULTS.queueSize + voucherSum(run, 'queue') + run.queueBonus),
     mascots: run.mascots,
     comboLevels: run.comboLevels,
@@ -165,9 +184,10 @@ function syncRng(run) {
 
 function syncFromDay(run) {
   syncRng(run);
-  const best = run.stats.bestHand;
+  const { bestHand, bigHands = 0 } = run.stats;
   run.stats = structuredClone(run.day.stats);
-  run.stats.bestHand = Math.max(best, run.stats.bestHand);
+  run.stats.bestHand = Math.max(bestHand, run.stats.bestHand);
+  run.stats.bigHands = Math.max(bigHands, run.stats.bigHands ?? 0);
   run.comboLevels = { ...run.day.comboLevels };
 }
 
@@ -178,6 +198,8 @@ export function play(run0, indices) {
   run.day = out.day;
   syncFromDay(run);
   run.stats.bestHand = Math.max(run.stats.bestHand, out.result.total);
+  // Hands over 10× the day's target light fireworks over the skyline.
+  if (out.result.total >= 10 * out.day.target) run.stats.bigHands += 1;
   record(run, 'play', indices);
   finishDayIfOver(run);
   return { run, result: out.result };
@@ -214,6 +236,13 @@ function finishDayIfOver(run) {
     { label: `Unused Showtimes (${d.showtimesLeft})`, tickets: d.showtimesLeft * ECONOMY.perUnusedShowtime },
   ];
   if (endTickets) lines.push({ label: 'Gold Trim and mascots', tickets: endTickets });
+  const upkeep = crowdOf(run).upkeep * run.mascots.length;
+  if (upkeep) lines.push({ label: `Mascot upkeep (${run.mascots.length})`, tickets: -upkeep });
+  // Rented mascots count down a day and go home at 0.
+  for (const m of run.mascots) if (m.rented) m.rented -= 1;
+  const leaving = run.mascots.filter((m) => m.rented === 0);
+  for (const m of leaving) lines.push({ label: `${MASCOT_BY_ID[m.id].name} went home (rented)`, tickets: 0, already: true });
+  run.mascots = run.mascots.filter((m) => m.rented !== 0);
   if (run.doublePay) lines.push({ label: 'Double Tickets tag', tickets: lines.reduce((n, l) => n + l.tickets, 0) });
   lines.push({ label: `Interest (1 per ${ECONOMY.interestPer}, max ${interestCap(run)})`, tickets: interestOn(run, ticketsNow) });
   if (d.ticketsEarned) lines.unshift({ label: 'Gold Stamps today', tickets: d.ticketsEarned, already: true });
@@ -337,6 +366,13 @@ function rollShelfItem(run, exclude) {
   const kind = weighted(run.rng, Object.entries(SHELF_WEIGHTS));
   if (kind === 'mascot') {
     const m = newMascot(run, rollRarity(run), exclude);
+    // Crowd Level 6+: some arrive Rented, for 1 Ticket, and leave after a few days.
+    const rentals = crowdOf(run).rentals;
+    if (rentals && rand(run.rng, 'shop') < rentals) {
+      m.rented = RENTAL_DAYS;
+      m.price = 1;
+      return { kind, mascot: m, price: 1 };
+    }
     return { kind, mascot: m, price: priceOf(run, m.price) };
   }
   const id = kind === 'plan' ? pick(run.rng, availablePlans(run)).id : pick(run.rng, BLUEPRINTS).id;
