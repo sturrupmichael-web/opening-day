@@ -29,14 +29,46 @@ published game will be a single self-contained `index.html`.
 | Details (mascot, consumable, shop item) | click it | tap it |
 | Reorder mascots | drag | drag |
 | Close the details panel | `Esc`, or click elsewhere | tap elsewhere |
-| Settings (screen effect, motion, volumes) | the gear, top right | the gear |
+| Settings (screen effect, motion, volumes), Park Map, New run | the gear, top right | the gear |
 | Mute | `M` | |
 
 URL options: `?seed=abc` (same seed, same run), `?speed=4` (faster scoring),
 `?mascots=ticketTaker,fireworksTech` (start with these mascots, for playtesting),
 `?nogl` (force the plain 2D display, for testing the fallback).
 
-## Status: Milestone 4, the look
+## Status: Milestone 5, meta
+
+Meta unlocks variety, never power. Progress is saved in the browser.
+
+- **Starting parks** (`data/parks.js`), chosen when you start a new run once you've
+  unlocked one:
+
+  | Park | Twist | Unlock |
+  |---|---|---|
+  | Classic Park | The standard 52 rides | From the start |
+  | Waterpark | Half the deck is Splash Cove; start with a Rain Poncho | Win a run |
+  | Haunt Park | Midnight Row only, all with Night Lights; −1 Showtime | Win with Night Owl |
+  | Boardwalk Pier | +10 starting Tickets; Gift Shop prices +1 | Reach week 6 |
+  | Kiddie Land | No headliners; +1 mascot slot | Win on Crowd Level 2 |
+  | Megaresort | 2 extra copies of every Flagship; targets ×1.25 | Win on Crowd Level 4 |
+
+- **Crowd Levels 1–8** (`data/crowd.js`), each keeping the rules below it: targets grow
+  5% faster a week (2), any Boss Event from week 1 (3), mascot upkeep of 1 Ticket each at
+  payout (4), −1 Closure (5), Rented mascots that cost 1 and leave after 5 days (6),
+  targets grow another 5% faster (7), −1 Showtime on Boss Events (8). Win on a level to
+  unlock the next.
+- **Park Map**: the collection, from Settings. Every mascot, Blueprint, Plan, Fireworks,
+  Boss Event and starting park you come across lights up a building (80 in all). Tap one
+  for what it is.
+- **The skyline** grows along the bottom of the screen: a ride for each week cleared, a
+  balloon for each mascot held, and fireworks for each hand over 10× its target. It's
+  cosmetic only. The end screen shows your park, and **Share** saves it as a 540 × 540
+  image (or opens the share sheet on phones).
+- **Autosave**: the run in progress is saved after every action (as its seed and move
+  log) and picked up again when you come back. A `?seed=` or `?mascots=` URL starts
+  fresh and doesn't autosave.
+
+## Milestone 4, the look
 
 - **Pixel font** (`src/gfx/font.js`): 5 × 7 capitals, mixed case with descenders, a 1 px
   ink outline on every glyph, and a two-tone bevel when scaled.
@@ -84,6 +116,7 @@ A whole season with placeholder graphics (the look is Milestone 4):
 
 ```sh
 npm run sim -- 1000          # 1,000 bot runs: win rate by week, where runs end, mascot picks
+npm run sim -- 500 sim haunt 3   # 500 runs of Haunt Park on Crowd Level 3
 ```
 
 Or open `/sim.html` with `npm run serve`. The bot (`src/sim/bot.js`) plays the best
@@ -140,5 +173,5 @@ npm run lint
 2. ~~One playable day with placeholder boxes and score pops~~
 3. ~~Full run: 8 weeks, Boss Events, Gift Shop, packs, all 24 mascots, balance simulator~~
 4. ~~The look: pixel art, CRT shader, animated background, juice, synthesized audio~~
-5. Meta: starting parks, Crowd Levels, Park Map, skyline and share image
+5. ~~Meta: starting parks, Crowd Levels, Park Map, skyline and share image~~
 6. Ship: daily run, leaderboard, games.json card, PWA offline play

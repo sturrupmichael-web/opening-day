@@ -100,7 +100,7 @@ export function createRun({ seed = 'opening-day', park = 'classic', crowd = 1, d
     pack: null,
     doublePay: false,
     nextId: 1,
-    stats: { combos: {}, mascotsBought: {}, daysWon: 0, daysSkipped: 0, bestHand: 0, weekReached: 1 },
+    stats: { combos: {}, mascotsBought: {}, daysWon: 0, daysSkipped: 0, bestHand: 0, bigHands: 0, weekReached: 1 },
     log: [],
   };
   planWeek(run);
@@ -184,9 +184,10 @@ function syncRng(run) {
 
 function syncFromDay(run) {
   syncRng(run);
-  const best = run.stats.bestHand;
+  const { bestHand, bigHands = 0 } = run.stats;
   run.stats = structuredClone(run.day.stats);
-  run.stats.bestHand = Math.max(best, run.stats.bestHand);
+  run.stats.bestHand = Math.max(bestHand, run.stats.bestHand);
+  run.stats.bigHands = Math.max(bigHands, run.stats.bigHands ?? 0);
   run.comboLevels = { ...run.day.comboLevels };
 }
 
@@ -197,6 +198,8 @@ export function play(run0, indices) {
   run.day = out.day;
   syncFromDay(run);
   run.stats.bestHand = Math.max(run.stats.bestHand, out.result.total);
+  // Hands over 10× the day's target light fireworks over the skyline.
+  if (out.result.total >= 10 * out.day.target) run.stats.bigHands += 1;
   record(run, 'play', indices);
   finishDayIfOver(run);
   return { run, result: out.result };

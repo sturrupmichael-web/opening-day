@@ -9,12 +9,17 @@ import { LANDS, RANK_BY_NUMBER, ENHANCEMENTS, EDITIONS, STAMPS } from '../../dat
 import { MASCOT_BY_ID } from '../../data/mascots.js';
 import { COMBO_BY_ID, comboBase } from '../../data/combos.js';
 import { DAY_KINDS, WEEKS } from '../../data/weeks.js';
-import { CONSUMABLE_BY_ID } from '../../data/consumables.js';
+import { CONSUMABLE_BY_ID, BLUEPRINTS, PLANS, FIREWORKS } from '../../data/consumables.js';
+import { MASCOTS } from '../../data/mascots.js';
+import { BOSSES, FINAL_BOSSES } from '../../data/bosses.js';
+import { PARKS, PARK_BY_ID } from '../../data/parks.js';
+import { CROWD_LEVELS } from '../../data/crowd.js';
 import { PACK_BY_ID, VOUCHER_BY_ID, TAG_BY_ID, ECONOMY } from '../../data/shop.js';
 import * as R from '../engine/run.js';
 import * as L from './layout.js';
 import { drawText, textWidth } from '../gfx/font.js';
 import { sprite, cardFace } from '../gfx/sprites.js';
+import { drawSkyline } from './skyline.js';
 import { displayOrder, canPlay, canClose, shownAttendance, focusActions, FLY_MS } from './game.js';
 
 export const PALETTE = {
@@ -88,6 +93,7 @@ function describeMascot(m) {
   if (m.id === 'churroCart') lines.push(`Now: +${m.state.guests} Guests`);
   if (m.id === 'seasonPassHolder') lines.push(`Now: +${m.state.thrill} Thrill`);
   if (m.edition) lines.push(`${EDITIONS[m.edition].name} edition`);
+  if (m.rented) lines.push(`Rented: goes home in ${m.rented} day${m.rented > 1 ? 's' : ''}`);
   return { title: def.name, subtitle: def.rarity.toUpperCase(), subColour: RARITY_COLOUR[def.rarity], lines };
 }
 
@@ -262,6 +268,133 @@ function drawSettings(g, game, hits) {
   }
   drawButton(g, L.SETTINGS_DONE, 'DONE', true, '#C2384F');
   hits.push({ id: 'set:close', rect: L.SETTINGS_DONE });
+  drawButton(g, L.SETTINGS_MAP, 'PARK MAP', true, '#2B7F8E');
+  hits.push({ id: 'map', rect: L.SETTINGS_MAP });
+  drawButton(g, L.SETTINGS_ABANDON, 'NEW RUN', true, '#5A4C80');
+  hits.push({ id: 'abandon', rect: L.SETTINGS_ABANDON });
+}
+
+// ---------- Park Map: the collection ----------
+
+/** The map's districts: what each building stands for and where it sits. */
+export const MAP_DISTRICTS = [
+  { name: 'MASCOT ALLEY', kind: 'mascots', building: () => 'booth', items: MASCOTS, cols: 8, y: 36 },
+  {
+    name: 'WORKSHOPS',
+    kind: 'consumables',
+    building: (it) => `kiosk-${it.kind}`,
+    items: [...BLUEPRINTS, ...PLANS, ...FIREWORKS],
+    cols: 9,
+    y: 126,
+  },
+  { name: 'EVENT GROUNDS', kind: 'bosses', building: () => 'tent', items: [...BOSSES, ...FINAL_BOSSES], cols: 8, y: 238 },
+  { name: 'MAIN GATES', kind: 'parks', building: () => 'gate', items: PARKS, cols: 6, y: 306 },
+];
+const MAP_PITCH = { x: 27, y: 22 };
+
+export function mapTotals(profile) {
+  const total = MAP_DISTRICTS.reduce((n, d) => n + d.items.length, 0);
+  const found = MAP_DISTRICTS.reduce((n, d) => n + d.items.filter((it) => profile.found[d.kind].includes(it.id)).length, 0);
+  return { found, total };
+}
+
+function drawMap(g, game, hits) {
+  const prof = game.profile;
+  // Grass, with sandy paths between the districts.
+  g.fillStyle = '#1E3A2A';
+  g.fillRect(0, 0, L.W, L.H);
+  g.fillStyle = '#2A4A34';
+  for (let y = 0; y < L.H; y += 4) for (let x = (y / 4) % 2 ? 2 : 0; x < L.W; x += 4) g.fillRect(x, y, 1, 1);
+  const { found, total } = mapTotals(prof);
+  text(g, 'PARK MAP', 12, 8, { size: 12, colour: PALETTE.gold });
+  text(g, `${found}/${total} FOUND`, L.W - 12, 12, { size: 8, align: 'right' });
+  for (const d of MAP_DISTRICTS) {
+    const rows = Math.ceil(d.items.length / d.cols);
+    const w = d.cols * MAP_PITCH.x;
+    const x0 = Math.round((L.W - w) / 2);
+    g.fillStyle = '#C9B48F';
+    g.fillRect(x0 - 4, d.y + 10, w + 6, rows * MAP_PITCH.y + 4);
+    g.fillStyle = '#B39E78';
+    g.fillRect(x0 - 4, d.y + 10 + rows * MAP_PITCH.y + 4, w + 6, 1);
+    text(g, d.name, x0 - 4, d.y, { size: 7, colour: PALETTE.light });
+    d.items.forEach((it, i) => {
+      const x = x0 + (i % d.cols) * MAP_PITCH.x + 3;
+      const y = d.y + 13 + Math.floor(i / d.cols) * MAP_PITCH.y;
+      const lit = prof.found[d.kind].includes(it.id);
+      g.drawImage(sprite(`building:${d.building(it)}${lit ? '' : ':dark'}`), x, y);
+      const focused = game.mapFocus?.kind === d.kind && game.mapFocus.id === it.id;
+      if (focused) {
+        g.strokeStyle = PALETTE.light;
+        g.strokeRect(x - 1.5, y - 1.5, 19, 19);
+      }
+      hits.push({ id: `mapItem:${d.kind}:${it.id}`, rect: { x: x - 3, y: y - 2, w: MAP_PITCH.x, h: MAP_PITCH.y } });
+    });
+  }
+  // What the tapped building is.
+  const p = L.MAP_INFO;
+  box(g, p.x, p.y, p.w, p.h, PALETTE.panel, PALETTE.gold);
+  const f = game.mapFocus;
+  if (!f) text(g, 'Tap a building. Lit ones are things you have found.', L.W / 2, p.y + 16, { size: 7, align: 'center', outline: false, maxWidth: p.w - 8 });
+  else {
+    const d = MAP_DISTRICTS.find((x) => x.kind === f.kind);
+    const it = d.items.find((x) => x.id === f.id);
+    if (!prof.found[f.kind].includes(f.id)) {
+      text(g, '???', L.W / 2, p.y + 8, { size: 10, align: 'center', colour: PALETTE.dim });
+      text(g, f.kind === 'parks' ? `Unlock: ${it.unlockText}` : 'Not found yet', L.W / 2, p.y + 28, { size: 8, align: 'center', colour: PALETTE.dim });
+    } else {
+      text(g, it.name, L.W / 2, p.y + 6, { size: 10, align: 'center', maxWidth: p.w - 8, colour: PALETTE.gold });
+      wrap(it.text ?? '', 40).slice(0, 2).forEach((l, i) => text(g, l, L.W / 2, p.y + 26 + i * 11, { size: 7, align: 'center', outline: false }));
+    }
+  }
+  const stats = `Runs ${prof.runs} · Wins ${prof.wins} · Best week ${prof.bestWeek}`;
+  text(g, stats, L.W / 2, L.MAP_BACK.y - 14, { size: 7, align: 'center', colour: PALETTE.dim, outline: false });
+  drawButton(g, L.MAP_BACK, 'BACK', true, '#C2384F');
+  hits.push({ id: 'mapBack', rect: L.MAP_BACK });
+}
+
+// ---------- new run: choose a park and Crowd Level ----------
+
+function drawPicker(g, game, hits) {
+  const pk = game.picker;
+  const prof = game.profile;
+  const park = PARKS[pk.park];
+  const open = prof.parks.includes(park.id);
+  g.fillStyle = PALETTE.ink;
+  g.fillRect(0, 0, L.W, L.H);
+  text(g, 'NEW RUN', L.W / 2, 40, { size: 18, align: 'center', colour: PALETTE.gold });
+  const arrows = (id, y) => {
+    for (const [dir, x, label] of [
+      ['-', 12, '<'],
+      ['+', L.W - 40, '>'],
+    ]) {
+      const r = { x, y, w: 28, h: 28 };
+      box(g, r.x, r.y, r.w, r.h, '#2E2552');
+      text(g, label, x + 14, y + 7, { size: 12, align: 'center' });
+      hits.push({ id: `nr:${id}:${dir}`, rect: r });
+    }
+  };
+  // The park.
+  const p = L.PICKER_PARK;
+  box(g, p.x, p.y, p.w, p.h, PALETTE.panel, open ? PALETTE.gold : PALETTE.dim);
+  text(g, `PARK ${pk.park + 1}/${PARKS.length}`, L.W / 2, p.y + 8, { size: 7, align: 'center', colour: PALETTE.dim });
+  text(g, park.name.toUpperCase(), L.W / 2, p.y + 22, { size: 12, align: 'center', maxWidth: p.w - 70, colour: open ? PALETTE.light : PALETTE.dim });
+  wrap(park.text, 34).forEach((l, i) => text(g, l, L.W / 2, p.y + 50 + i * 12, { size: 8, align: 'center', colour: open ? PALETTE.light : PALETTE.dim }));
+  text(g, open ? `Deck ${park.deck().length} rides` : `LOCKED: ${park.unlockText}`, L.W / 2, p.y + p.h - 18, { size: 8, align: 'center', colour: open ? PALETTE.dim : PALETTE.thrill });
+  arrows('park', p.y + 18);
+  // The Crowd Level.
+  const c = L.PICKER_CROWD;
+  const lvl = CROWD_LEVELS[pk.crowd - 1];
+  box(g, c.x, c.y, c.w, c.h, PALETTE.panel);
+  text(g, `CROWD LEVEL ${pk.crowd}`, L.W / 2, c.y + 10, { size: 10, align: 'center', colour: PALETTE.gold });
+  text(g, lvl.name, L.W / 2, c.y + 30, { size: 8, align: 'center' });
+  const rules = pk.crowd === 1 ? [lvl.text] : CROWD_LEVELS.slice(1, pk.crowd).map((l) => l.text);
+  rules.forEach((l, i) => text(g, l, L.W / 2, c.y + 46 + i * 11, { size: 7, align: 'center', colour: PALETTE.dim, outline: false, maxWidth: c.w - 8 }));
+  text(g, prof.maxCrowd > pk.crowd ? '' : prof.maxCrowd < 8 ? `Win on Crowd ${prof.maxCrowd} to unlock the next` : '', L.W / 2, c.y + c.h - 14, { size: 7, align: 'center', colour: PALETTE.dim, outline: false });
+  arrows('crowd', c.y + 6);
+  drawButton(g, L.PICKER_BACK, 'BACK', true, '#5A4C80');
+  hits.push({ id: 'nr:back', rect: L.PICKER_BACK });
+  drawButton(g, L.PICKER_START, open ? 'START' : 'LOCKED', open, '#C2384F');
+  hits.push({ id: 'nr:start', rect: L.PICKER_START });
 }
 
 function bounce(game, kind, index) {
@@ -541,7 +674,7 @@ function drawSelect(g, game, hits) {
     }
   }
   if (run.weekPlan.voucher) text(g, `This week's Park Upgrade: ${VOUCHER_BY_ID[run.weekPlan.voucher].name}`, L.W / 2, 368, { size: 7, align: 'center', colour: PALETTE.dim });
-  text(g, `Deck ${run.deck.length} rides`, L.W / 2, 380, { size: 7, align: 'center', colour: PALETTE.dim, outline: false });
+  text(g, `${PARK_BY_ID[run.park ?? 'classic'].name} · Crowd ${run.crowd ?? 1} · Deck ${run.deck.length} rides`, L.W / 2, 380, { size: 7, align: 'center', colour: PALETTE.dim, outline: false });
 }
 
 // ---------- payout ----------
@@ -643,20 +776,37 @@ function drawPack(g, game, hits) {
 
 // ---------- run end ----------
 
-function drawEnd(g, game, hits) {
+function drawEnd(g, game, hits, time) {
   const run = game.run;
   const won = run.phase === 'won';
-  g.fillStyle = 'rgba(18, 14, 31, 0.6)';
+  g.fillStyle = 'rgba(18, 14, 31, 0.8)';
   g.fillRect(0, 0, L.W, L.H);
-  text(g, won ? 'SEASON COMPLETE!' : 'GATES CLOSED', L.W / 2, 150, { size: 18, maxWidth: L.W - 8, align: 'center', colour: won ? PALETTE.gold : PALETTE.thrill });
+  text(g, won ? 'SEASON COMPLETE!' : 'GATES CLOSED', L.W / 2, 60, { size: 18, maxWidth: L.W - 8, align: 'center', colour: won ? PALETTE.gold : PALETTE.thrill });
   const d = run.day;
   const lines = [
     won ? 'You ran the park for a whole season.' : `Week ${run.week}, ${DAY_KINDS[run.dayIndex].name}: ${fmt(d?.attendance ?? 0)} / ${fmt(d?.target ?? 0)}`,
-    `Days won: ${run.stats.daysWon}`,
-    `Best single Showtime: ${fmt(run.stats.bestHand)}`,
+    `${PARK_BY_ID[run.park ?? 'classic'].name} · Crowd Level ${run.crowd ?? 1}`,
+    `Days won: ${run.stats.daysWon} · Best Showtime: ${fmt(run.stats.bestHand)}`,
     `Seed: ${run.seed}`,
   ];
-  lines.forEach((l, i) => text(g, l, L.W / 2, 186 + i * 14, { size: 8, align: 'center' }));
+  lines.forEach((l, i) => text(g, l, L.W / 2, 92 + i * 13, { size: 8, align: 'center', maxWidth: L.W - 8 }));
+  (game.unlocked ?? []).forEach((u, i) => {
+    const label = u.kind === 'park' ? `NEW PARK: ${u.name.toUpperCase()}` : `CROWD LEVEL ${u.level} UNLOCKED`;
+    text(g, label, L.W / 2, 150 + i * 16, { size: 10, align: 'center', colour: PALETTE.gold, maxWidth: L.W - 16 });
+  });
+  // Your park.
+  // A night sky behind it, so the day underneath doesn't show through.
+  const top = L.END_SKYLINE_Y - 120;
+  ['#0B0820', '#120E33', '#1B1540'].forEach((c, i) => {
+    g.fillStyle = c;
+    g.fillRect(0, top + i * 40, L.W, 40);
+  });
+  g.fillStyle = '#1A1238';
+  g.fillRect(0, L.END_SKYLINE_Y, L.W, 14);
+  text(g, 'YOUR PARK', L.W / 2, top + 6, { size: 7, align: 'center', colour: PALETTE.dim });
+  drawSkyline(g, run, time, { baseY: L.END_SKYLINE_Y, still: game.settings?.reducedMotion });
+  drawButton(g, L.SHARE_BUTTON, 'SHARE', true, '#2B7F8E');
+  hits.push({ id: 'share', rect: L.SHARE_BUTTON });
   drawButton(g, L.WIDE_BUTTON, 'NEW RUN', true, '#C2384F');
   hits.push({ id: 'newRun', rect: L.WIDE_BUTTON });
 }
@@ -668,6 +818,8 @@ export function render(g, game, time, { background = true } = {}) {
   g.imageSmoothingEnabled = false;
   const ph = game.run.phase;
   if (background) drawBackground(g, game, time);
+  // The park skyline along the bottom edge, behind everything.
+  if (ph !== 'won' && ph !== 'lost') drawSkyline(g, game.run, time, { baseY: L.H, still: game.settings?.reducedMotion, alpha: 0.9 });
   // Screen shake (capped at 4 px in game.js), off with reduced motion.
   const sh = game.settings?.reducedMotion ? 0 : Math.round(game.shake ?? 0);
   g.save();
@@ -682,12 +834,21 @@ export function render(g, game, time, { background = true } = {}) {
   else if (ph === 'pack') drawPack(g, game, hits);
   if ((ph === 'won' || ph === 'lost') && !game.anim) {
     hits.length = 0;
-    drawEnd(g, game, hits);
+    drawEnd(g, game, hits, time);
   }
   g.restore();
   drawPanel(g, game, hits);
   drawFlash(g, game);
   hits.push({ id: 'settings', rect: L.GEAR });
+  if (game.mapOpen && game.profile) {
+    hits.length = 0;
+    drawMap(g, game, hits);
+    return hits;
+  }
+  if (game.picker && game.profile) {
+    hits.length = 0;
+    drawPicker(g, game, hits);
+  }
   if (game.settingsOpen && game.settings) {
     hits.length = 0;
     drawSettings(g, game, hits);

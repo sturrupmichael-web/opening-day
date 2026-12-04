@@ -5,6 +5,8 @@ import { PARKS, PARK_BY_ID } from '../data/parks.js';
 import { CROWD_LEVELS, crowdRules } from '../data/crowd.js';
 import { BOSSES } from '../data/bosses.js';
 import { playRun } from '../src/sim/bot.js';
+import { newProfile, discover, finishRun } from '../src/profile.js';
+import { skylinePieces } from '../src/ui/skyline.js';
 import { assert, assertEq } from './harness.mjs';
 
 const lands = (deck) => deck.reduce((n, c) => ((n[c.land] = (n[c.land] ?? 0) + 1), n), {});
@@ -111,3 +113,56 @@ export const tests = [
     assertEq(R.replayRun({ seed: 'replay-meta', ...opts }, run.log), run);
   }],
 ];
+
+// ---------- profile: unlocks, discoveries ----------
+
+const ended = (patch) => ({ ...R.createRun({ seed: 'end' }), ...patch });
+
+tests.push(
+  ['winning a run unlocks the Waterpark and Crowd Level 2', () => {
+    const { profile, unlocked } = finishRun(newProfile(), ended({ phase: 'won', week: 8 }));
+    assert(profile.parks.includes('waterpark'));
+    assertEq(profile.maxCrowd, 2);
+    assertEq([profile.runs, profile.wins], [1, 1]);
+    assertEq(unlocked.map((u) => u.id ?? u.level), ['waterpark', 'boardwalk', 2]);
+  }],
+  ['reaching week 6 unlocks Boardwalk Pier, even in a loss', () => {
+    const { profile } = finishRun(newProfile(), ended({ phase: 'lost', week: 6 }));
+    assert(profile.parks.includes('boardwalk') && !profile.parks.includes('waterpark'));
+    assertEq([profile.maxCrowd, profile.bestWeek], [1, 6]);
+  }],
+  ['Haunt Park needs Night Owl at the win; Kiddie Land a win on Crowd 2', () => {
+    let { profile } = finishRun(newProfile(), ended({ phase: 'won', week: 8, mascots: [{ id: 'nightOwl', state: {} }] }));
+    assert(profile.parks.includes('haunt') && !profile.parks.includes('kiddie'));
+    ({ profile } = finishRun(profile, ended({ phase: 'won', week: 8, crowd: 2 })));
+    assert(profile.parks.includes('kiddie'));
+    assertEq(profile.maxCrowd, 3);
+  }],
+  ['the Park Map finds mascots, consumables, bosses and the park', () => {
+    const run = toShop(R.createRun({ seed: 'disc', park: 'waterpark' }));
+    const p = discover(newProfile(), run);
+    assert(p.found.mascots.includes('rainPoncho'));
+    assert(p.found.parks.includes('waterpark'));
+    assert(p.found.bosses.includes(run.weekPlan.boss.id));
+    for (const item of run.shop.shelf) {
+      if (item.kind === 'mascot') assert(p.found.mascots.includes(item.mascot.id));
+      else assert(p.found.consumables.includes(item.id));
+    }
+    assertEq(discover(p, run), p, 'nothing new: same object');
+  }],
+  ['the skyline: a ride per week cleared, a balloon per mascot, fireworks per big hand', () => {
+    const run = R.createRun({ seed: 'sky', park: 'waterpark' });
+    assertEq(skylinePieces(run), { rides: [], balloons: 1, fireworks: 0 });
+    run.week = 4;
+    run.stats.bigHands = 2;
+    assertEq(skylinePieces(run).rides.length, 3);
+    assertEq(skylinePieces({ ...run, phase: 'won' }).rides.length, 8);
+    assertEq(skylinePieces(run).fireworks, 2);
+  }],
+  ['a hand over 10× the target counts as a big hand', () => {
+    let run = R.startDay(R.createRun({ seed: 'big' }));
+    run.day.target = 1;
+    run = R.play(run, [0, 1]).run;
+    assertEq(run.stats.bigHands, 1);
+  }],
+);

@@ -25,6 +25,9 @@ To see a sheet while working in `dev.html`, run `npm run serve` and open
 | `mascot:<id>` | 24 × 24 | A mascot portrait, drawn on a 36 × 36 cream tile. Ids are in `data/mascots.js` (e.g. `churroCart`). Transparent background. |
 | `icon:<id>` | 16 × 16 | `blueprint`, `plan`, `fireworks`, `pack`, `voucher`, `ticket`. Transparent background. |
 | `card:back` | 46 × 64 | The back of a face-down card. |
+| `building:booth`, `building:tent`, `building:gate`, `building:kiosk-blueprint`, `building:kiosk-plan`, `building:kiosk-fireworks` | 16 × 16 | Park Map buildings: booths are mascots, tents Boss Events, gates starting parks, kiosks consumables. Add `:dark` for the not-yet-found version (e.g. `building:booth:dark`). |
+| `skyline:thrill`, `skyline:splash`, `skyline:story`, `skyline:midnight` | 48 × 40 | Ride silhouettes that rise behind the game, one per week cleared. |
+| `balloon:0` to `balloon:5` | 9 × 16 | Mascot balloons over the skyline, one per mascot held. |
 
 The card frame itself (rank, land pip, Guests plate, enhancement edges, stamps) is
 composed in code around the ride art, so a ride sprite is all a card needs.

@@ -10,17 +10,23 @@
 //   mascot:<id>          24 × 24  portrait (ids in data/mascots.js)
 //   icon:<id>            16 × 16  blueprint | plan | fireworks | pack | voucher | ticket
 //   card:back            46 × 64  card back
+//   building:<b>[:dark]  16 × 16  Park Map buildings, lit and (":dark") not yet found;
+//                                 b = booth | tent | gate | kiosk-blueprint | kiosk-plan | kiosk-fireworks
+//   skyline:<land>       48 × 40  a ride silhouette in the background skyline
+//   balloon:<0-5>         9 × 16  a mascot balloon over the skyline
 // See docs/ART.md.
 
 import { LAND_IDS, RANKS } from '../../data/rides.js';
 import { MASCOTS } from '../../data/mascots.js';
 import { makeCanvas } from './pixels.js';
+import { PARK_SPRITE_NAMES } from './park.js';
 
 export const SPRITE_NAMES = [
   ...LAND_IDS.flatMap((land) => RANKS.map((r) => `ride:${land}:${r.rank}`)),
   ...MASCOTS.map((m) => `mascot:${m.id}`),
   ...['blueprint', 'plan', 'fireworks', 'pack', 'voucher', 'ticket'].map((i) => `icon:${i}`),
   'card:back',
+  ...PARK_SPRITE_NAMES,
 ];
 
 const frames = new Map();
