@@ -13,6 +13,19 @@ export const HEADER_Y = 6;
 export const GEAR = { x: 250, y: 2, w: 18, h: 16 };
 export const SETTINGS = { x: 16, y: 90, w: 238, h: 230 };
 export const SETTINGS_DONE = { x: 16, y: 334, w: 238, h: 40 };
+export const SETTINGS_MAP = { x: 16, y: 384, w: 116, h: 32 };
+export const SETTINGS_ABANDON = { x: 138, y: 384, w: 116, h: 32 };
+// End screen: the park skyline and Share.
+export const END_SKYLINE_Y = 330;
+export const SHARE_BUTTON = { x: 16, y: 350, w: 238, h: 40 };
+// Park Map.
+export const MAP_INFO = { x: 12, y: 346, w: 246, h: 48 };
+export const MAP_BACK = { x: 16, y: 420, w: 238, h: 40 };
+// New run: park and Crowd Level.
+export const PICKER_PARK = { x: 12, y: 76, w: 246, h: 130 };
+export const PICKER_CROWD = { x: 12, y: 216, w: 246, h: 150 };
+export const PICKER_BACK = { x: 12, y: 404, w: 80, h: 40 };
+export const PICKER_START = { x: 98, y: 404, w: 160, h: 40 };
 export const BAR = { x: 12, y: 19, w: 246, h: 12 };
 export const MASCOT_Y = 36;
 export const CONSUMABLES = { y: 77, h: 16, w: 118, xs: [12, 140] };

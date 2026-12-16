@@ -12,6 +12,10 @@ import { sprite } from './gfx/sprites.js';
 import { createDisplay, barrel, unbarrel, CRT_LEVELS } from './gfx/crt.js';
 import { makeCanvas } from './gfx/pixels.js';
 import { loadSettings, saveSettings, change } from './settings.js';
+import { loadProfile, saveProfile, discover, finishRun, saveRun, loadRun } from './profile.js';
+import { PARKS } from '../data/parks.js';
+import { CROWD_LEVELS } from '../data/crowd.js';
+import { shareImage, shareCanvas } from './ui/skyline.js';
 
 const params = new URLSearchParams(location.search);
 const game = G.createGame({
@@ -21,6 +25,13 @@ const game = G.createGame({
 });
 
 game.settings = loadSettings();
+game.profile = loadProfile();
+// Pick up the run in progress, unless the URL asks for a particular one.
+const playtest = params.has('seed') || params.has('mascots');
+if (!playtest) {
+  const saved = loadRun();
+  if (saved) G.resume(game, saved);
+}
 
 // The game draws onto `buffer` (270 × 480, transparent where the background shows).
 // The on-screen canvas shows it through the WebGL2 display pass (crt.js), which also
@@ -105,7 +116,32 @@ function activate(id) {
     case 'skipPack':
       return G.skipPack(game);
     case 'newRun':
+      // With something unlocked, choose a park and Crowd Level first.
+      if (game.profile.parks.length > 1 || game.profile.maxCrowd > 1) return openPicker();
       return G.newRun(game);
+    case 'nr':
+      return picker(arg, id.split(':')[2]);
+    case 'map':
+      game.settingsOpen = false;
+      game.mapOpen = true;
+      return;
+    case 'share':
+      shareImage(game.run, { crowdName: CROWD_LEVELS[(game.run.crowd ?? 1) - 1].name }).then(
+        (how) => (game.flash = { text: how === 'shared' ? 'Shared!' : 'Saved your park as an image', age: 0 }),
+        () => (game.flash = { text: "Couldn't make the image", age: 0 }),
+      );
+      return;
+    case 'mapItem':
+      game.mapFocus = { kind: arg, id: id.split(':')[2] };
+      return;
+    case 'mapBack':
+      game.mapOpen = false;
+      game.mapFocus = null;
+      return;
+    case 'abandon':
+      // The old run stays saved until a new one starts, so Back returns to it.
+      game.settingsOpen = false;
+      return openPicker();
     case 'settings':
       game.focus = null;
       game.settingsOpen = true;
@@ -121,6 +157,20 @@ function activate(id) {
   }
 }
 
+function openPicker() {
+  const i = PARKS.findIndex((p) => p.id === (game.lastPark ?? 'classic'));
+  game.picker = { park: Math.max(0, i), crowd: Math.min(game.lastCrowd ?? 1, game.profile.maxCrowd) };
+}
+
+/** New-run screen taps: cycle parks and Crowd Levels, start, or back. */
+function picker(what, dir) {
+  const pk = game.picker;
+  if (what === 'back') game.picker = null;
+  else if (what === 'park') pk.park = (pk.park + (dir === '+' ? 1 : PARKS.length - 1)) % PARKS.length;
+  else if (what === 'crowd') pk.crowd = Math.max(1, Math.min(game.profile.maxCrowd, pk.crowd + (dir === '+' ? 1 : -1)));
+  else if (what === 'start' && game.profile.parks.includes(PARKS[pk.park].id)) G.newRun(game, { park: PARKS[pk.park].id, crowd: pk.crowd });
+}
+
 function applySettings() {
   setVolumes(game.settings.music, game.settings.sfx);
 }
@@ -129,6 +179,7 @@ applySettings();
 function tap(x, y) {
   const hit0 = hitAt(x, y);
   if (game.settingsOpen) return hit0 ? activate(hit0.id) : (game.settingsOpen = false);
+  if (game.picker || game.mapOpen) return hit0 && activate(hit0.id);
   if (hit0?.id === 'settings') return activate('settings');
   if (G.busy(game)) return G.skip(game);
   const hit = hitAt(x, y);
@@ -185,22 +236,45 @@ addEventListener('keydown', (e) => {
     const s = queueSlots(game)[Number(e.key) - 1];
     if (s) G.toggle(game, s.queueIndex);
   } else if (e.key === 'Enter') {
-    if (G.busy(game)) G.skip(game);
+    if (game.picker) picker('start');
+    else if (G.busy(game)) G.skip(game);
     else if (ph === 'day') G.play(game);
     else if (ph === 'select') G.startDay(game);
     else if (ph === 'payout') G.collect(game);
     else if (ph === 'shop') G.leaveShop(game);
     else if (ph === 'pack') G.skipPack(game);
-    else if (ph === 'won' || ph === 'lost') G.newRun(game);
+    else if (ph === 'won' || ph === 'lost') activate('newRun');
   } else if (e.key === 'Backspace' || e.key === 'Delete') G.close(game);
   else if (e.key === 'Escape') {
     if (game.settingsOpen) game.settingsOpen = false;
+    else if (game.mapOpen) activate('mapBack');
+    else if (game.picker) game.picker = null;
     else game.focus = null;
   }
   else if (e.key === 'm' || e.key === 'M') setMuted(!isMuted());
   else return;
   e.preventDefault();
 });
+
+// After every change to the run: note discoveries, autosave, and record a finished run.
+let seenRun = null;
+let recorded = null;
+function track() {
+  seenRun = game.run;
+  let p = discover(game.profile, game.run);
+  const over = game.run.phase === 'won' || game.run.phase === 'lost';
+  if (over && recorded !== game.run.seed + game.runNumber && !game.anim) {
+    recorded = game.run.seed + game.runNumber;
+    const out = finishRun(p, game.run);
+    p = out.profile;
+    game.unlocked = out.unlocked;
+  }
+  if (p !== game.profile) {
+    game.profile = p;
+    saveProfile(p);
+  }
+  if (!playtest) saveRun(game.run);
+}
 
 /** Which music fits what's on screen. */
 function moodFor(run) {
@@ -220,6 +294,7 @@ function frame(now) {
   G.update(game, dt);
   last = now;
   music(moodFor(game.run));
+  if (game.run !== seenRun) track();
   g.clearRect(0, 0, W, H);
   hits = render(g, game, now, { background: !display });
   if (display) {
@@ -256,6 +331,12 @@ window.openingDay = {
   ids: () => hits.map((h) => h.id),
   /** 'webgl' when the shader pass is on, '2d' on the fallback. */
   display: () => (display ? 'webgl' : '2d'),
+  /** The share image's size and PNG byte count (for tests). */
+  shareInfo: async () => {
+    const c = shareCanvas(game.run);
+    const blob = c.convertToBlob ? await c.convertToBlob({ type: 'image/png' }) : await new Promise((r) => c.toBlob(r, 'image/png'));
+    return { width: c.width, height: c.height, bytes: blob.size, type: blob.type };
+  },
   buffer,
   art: { addSheet, override, sprite, names: SPRITE_NAMES },
   mascotClient: (i) => toClient(mascotX(i, Math.max(R.mascotSlots(game.run), game.run.mascots.length)) + TILE / 2, MASCOT_Y + TILE / 2),

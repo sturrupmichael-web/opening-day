@@ -17,8 +17,9 @@ export const tests = [
         return [n, c.width, c.height];
       });
     });
-    const want = { ride: [36, 32], mascot: [24, 24], icon: [16, 16], card: [46, 64] };
-    assertEq(sizes.length, 52 + 24 + 6 + 1);
+    const want = { ride: [36, 32], mascot: [24, 24], icon: [16, 16], card: [46, 64], building: [16, 16], skyline: [48, 40], balloon: [9, 16] };
+    // Rides, mascots, icons, card back, then Park Map buildings (lit and dark), skyline rides, balloons.
+    assertEq(sizes.length, 52 + 24 + 6 + 1 + 12 + 4 + 6);
     for (const [n, w, h] of sizes) assertEq([w, h], want[n.split(':')[0]], n);
   }],
   ['a sprite sheet frame replaces the code-drawn sprite', async (t) => {
