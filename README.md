@@ -79,9 +79,9 @@ Meta unlocks variety, never power. Progress is saved in the browser.
 - **CRT display pass** (`src/gfx/crt.js`): one WebGL2 shader draws the animated
   background (carousel-light spirals and drifting bulbs that go from dusk to night over
   the season, pulse with the music, and turn red and fast on the last Showtime), then a
-  worn-TV look: curved glass, colour fringing, bloom, scanlines, grain, flicker and a
-  vignette. Off / Low / Full in Settings (Low by default on phones). Pixels stay sharp at any
-  scale, and Low leaves out the colour fringing and bloom so small text stays crisp. Taps go through the
+  worn-TV look: curved glass, scanlines, grain, flicker and a vignette. Off / Low / Full
+  in Settings, Off by default. Pixels stay sharp at any scale, and there is no colour
+  fringing or bloom (they made the game look blurry). Taps go through the
   same curve, so they land where they look. Without WebGL2 the game draws in plain 2D.
 - **Settings** (`src/settings.js`): screen effect, reduced motion, music and sound volume,
   remembered in the browser. Reduced motion (also picked up from the system setting)

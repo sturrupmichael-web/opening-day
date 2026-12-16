@@ -1,15 +1,14 @@
 // Player settings, saved in localStorage when it's available (private windows and
 // file:// pages may refuse; the game then just forgets them on reload).
-//   crt          'off' | 'low' | 'full'   (Low by default on phones)
+//   crt          'off' | 'low' | 'full'   (Off by default: sharp pixels, no CRT look)
 //   reducedMotion  true turns off shakes, wobble and the background's drift
 //   music, sfx     volume, 0 to 1 in steps of 0.1
 
 const KEY = 'opening-day:settings';
 
 function defaults() {
-  const phone = typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches;
   const reduce = typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches;
-  return { crt: phone ? 'low' : 'full', reducedMotion: reduce, music: 0.6, sfx: 0.8 };
+  return { crt: 'off', reducedMotion: reduce, music: 0.6, sfx: 0.8 };
 }
 
 const clamp01 = (v) => Math.round(Math.max(0, Math.min(1, Number(v) || 0)) * 10) / 10;

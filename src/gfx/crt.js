@@ -2,10 +2,10 @@
 // It draws the animated background behind the game (carousel-light spirals and drifting
 // bulb dots that shift from dusk to night over the season, and speed up and turn red on
 // the last Showtime), then the worn-CRT look, in this order:
-//   1. barrel curve   2. chromatic offset   3. bloom   4. scanlines
-//   5. grain + flicker   6. vignette
-// strength 0 (Off) draws the background and crisp pixels only. Low (0.5) is curve,
-// scanlines, light grain and vignette; colour fringing and bloom are Full only.
+//   1. barrel curve   2. scanlines   3. grain + flicker   4. vignette
+// strength 0 (Off, the default) draws the background and crisp pixels only. Low (0.5)
+// and Full (1) add the effects above, Full more strongly. There is deliberately no
+// colour fringing or bloom: both smeared every edge and made the game look blurry.
 //
 // If WebGL2 isn't available, createDisplay() returns null and main.js draws the game
 // canvas straight to the screen with a plain background.
@@ -105,28 +105,8 @@ void main() {
     outColor = vec4(0.0, 0.0, 0.0, 1.0);
     return;
   }
-  vec2 texel = 1.0 / uSize;
   vec2 fromCentre = uv - 0.5;
-
-  // Effects that soften edges only come in above Low, so text stays crisp by default.
-  float hi = clamp(uStrength * 2.0 - 1.0, 0.0, 1.0); // 0 at Low, 1 at Full
-
-  // Chromatic offset: red and blue up to about 1.5 device pixels apart at the edges.
-  vec2 ca = fromCentre * 3.0 / uOut * hi;
-  vec3 col;
-  col.r = scene(uv + ca).r;
-  col.g = scene(uv).g;
-  col.b = scene(uv - ca).b;
-
-  // Bloom: very bright pixels nearby glow softly.
-  vec3 glow = vec3(0.0);
-  for (int i = 0; i < 8; i++) {
-    float an = float(i) * 0.785398;
-    vec3 s = game(uv + vec2(cos(an), sin(an)) * texel * 1.5).rgb;
-    float l = dot(s, vec3(0.299, 0.587, 0.114));
-    glow += s * smoothstep(0.8, 1.0, l);
-  }
-  col += glow / 8.0 * 0.3 * hi;
+  vec3 col = scene(uv);
 
   // Scanlines: the lower half of each game pixel row dimmed 12–18%.
   float row = fract(uv.y * uSize.y);

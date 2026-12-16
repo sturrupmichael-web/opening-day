@@ -86,6 +86,8 @@ export function browserContext(target) {
       const at = await page.evaluate((id) => window.openingDay.client(id), id);
       if (!at) throw new AssertionError(`nothing to tap called ${id}; on screen: ${await page.evaluate(() => window.openingDay.ids().join(' '))}`);
       await t.tapAt(page, at);
+      // Let the game draw the result, so the next look at the screen sees it.
+      await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
     },
   };
   t.finish = async () => {

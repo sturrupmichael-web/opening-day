@@ -13,7 +13,7 @@ export const tests = [
   ['the shader pass runs, and Settings opens from the gear', async (t) => {
     const page = await t.open({ phone: true });
     assertEq(await page.evaluate(() => window.openingDay.display()), 'webgl');
-    assertEq((await settings(page)).crt, 'low', 'phones default to Low');
+    assertEq((await settings(page)).crt, 'off', 'the CRT look is off by default');
     await t.tap(page, 'settings');
     const ids = await page.evaluate(() => window.openingDay.ids());
     assert(ids.includes('set:crt:full') && ids.includes('set:close') && !ids.includes('startDay'), ids.join(' '));
@@ -25,9 +25,9 @@ export const tests = [
     await t.tap(page, 'set:close');
     assert((await page.evaluate(() => window.openingDay.ids())).includes('startDay'));
   }],
-  ['text stays crisp on a phone at Low: no colour fringes', async (t) => {
+  ['text stays crisp even at Full: no colour fringes', async (t) => {
     const page = await t.open({ phone: true, query: '?seed=test&speed=20' });
-    assertEq((await settings(page)).crt, 'low');
+    await page.evaluate(() => (window.openingDay.game.settings.crt = 'full'));
     await page.evaluate(() => new Promise((r) => setTimeout(r, 200)));
     // The "WEEK 1/8" header: light text on dark. Fringing shows as pixels where red and
     // blue pull far apart (red on one side of each stroke, blue on the other).
@@ -62,10 +62,10 @@ export const tests = [
     if (t.target === 'file') return; // file:// pages don't share storage between loads reliably
     const page = await t.open();
     await t.tap(page, 'settings');
-    await t.tap(page, 'set:crt:off');
+    await t.tap(page, 'set:crt:low');
     await page.reload();
     await page.waitForFunction(() => window.openingDay && !document.getElementById('boot'));
-    assertEq((await settings(page)).crt, 'off');
+    assertEq((await settings(page)).crt, 'low');
   }],
   ['taps land through the full CRT curve, even at the edges', async (t) => {
     const page = await t.open();
