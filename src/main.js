@@ -55,12 +55,17 @@ function fit() {
   // fifth of the screen, fill it instead (the CRT pass hides the uneven pixels).
   const s = Math.min(innerWidth / W, innerHeight / H);
   const scale = s >= 1 && Math.floor(s) >= s * 0.8 ? Math.floor(s) : s;
-  canvas.style.width = `${W * scale}px`;
-  canvas.style.height = `${H * scale}px`;
-  // The shader draws at device resolution (capped) so scanlines and grain stay fine.
-  const k = display ? Math.min(scale * (devicePixelRatio || 1), 6) : 1;
-  canvas.width = Math.round(W * k);
-  canvas.height = Math.round(H * k);
+  // Size the canvas in whole device pixels, so the browser never has to resample (and
+  // soften) the finished frame on its way to the screen.
+  const dpr = devicePixelRatio || 1;
+  const dw = Math.round(W * scale * dpr);
+  const dh = Math.round(H * scale * dpr);
+  canvas.style.width = `${dw / dpr}px`;
+  canvas.style.height = `${dh / dpr}px`;
+  // The shader draws at device resolution (capped) so pixels, scanlines and grain stay fine.
+  const cap = display ? Math.min(1, (W * 6) / dw) : W / dw;
+  canvas.width = Math.round(dw * cap);
+  canvas.height = Math.round(dh * cap);
 }
 addEventListener('resize', fit);
 fit();
